@@ -32,7 +32,7 @@ body{display:flex}i{display:inline-block;width:11px;height:11px;margin-right:5px
 <label>Phân tích</label><select id="mode"><option value="">Thường</option><option value="spider">Spider Move (rê chuột vào điểm đo)</option>
 <option value="cover">Sector Coverage</option><option value="intel">Sector Coverage Intelligence (bấm vào sector)</option></select><div id="ana"></div>
 <p><button id="tbtn">Table View</button> <button id="xls">Xuất Excel</button></p>
-<div>☑ chọn cột cho bảng/Excel · bấm tên để hiện lên map</div>
+<div>☑ tích: thêm lên map (và bảng/Excel) · bỏ tích: gỡ</div>
 <div id="leg"></div><div id="sum"></div></div>
 <div class="p" id="st"></div>
 <details class="p"><summary>Dùng bản đồ Google (cần API key)</summary><input id="gkey" type="password" placeholder="Google Maps API key"> <button id="gbtn">Bật</button></details>
@@ -155,21 +155,32 @@ $('cell').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('st').text
  catch(x){$('st').textContent='Lỗi đọc cell file: '+x.message}};
 // ----- dataset -----
 let cur='rsrp',onMap=false;
-const picked=()=>{const l=[...document.querySelectorAll('#metrics input:checked')].map(x=>x.value);return l.length?l:[cur]};
+const picked=()=>[...document.querySelectorAll('#metrics input:checked')].map(x=>x.value);
 const active=()=>{const on=new Set([...document.querySelectorAll('#logs input:checked')].map(x=>x.value));return rows.filter(r=>on.has(r.file))};
-$('metrics').innerHTML=Object.keys(M).map(k=>`<div class="m${k===cur?' on':''}" data-k="${k}"><input type="checkbox" value="${k}"${k==='rsrp'||k==='sinr'?' checked':''}> <span>${M[k][0]}</span></div>`).join('');
-$('metrics').onclick=e=>{if(e.target.tagName==='INPUT'){table();return}const d=e.target.closest('.m');if(!d)return;cur=d.dataset.k;
- document.querySelectorAll('.m').forEach(x=>x.classList.toggle('on',x===d));onMap=true;draw()};
+$('metrics').innerHTML=Object.keys(M).map(k=>`<div class="m${k===cur?' on':''}" data-k="${k}"><input type="checkbox" value="${k}"${k==='rsrp'?' checked':''}> <span>${M[k][0]}</span></div>`).join('');
+function mark(){document.querySelectorAll('.m').forEach(x=>x.classList.toggle('on',x.dataset.k===cur&&x.querySelector('input').checked))}
+$('metrics').onclick=e=>{const d=e.target.closest('.m');if(!d)return;const box=d.querySelector('input');
+ if(e.target!==box)box.checked=!box.checked;const k=d.dataset.k;
+ if(box.checked){cur=k;onMap=true}else if(cur===k)cur=picked().pop()||'rsrp';
+ mark();if(onMap)draw();else summary();table()};
 const utc=t=>{const d=new Date(t*1000);return{time:d.toISOString().slice(11,19)+'.000',date:(d.getUTCMonth()+1)+'/'+d.getUTCDate()+'/'+d.getUTCFullYear()}};
-function summary(){const k=cur,v=active().map(r=>r[k]).filter(x=>x!==null&&x!==undefined);
- if(!v.length){$('leg').innerHTML=rows.length?'<p>Log không có thông số này</p>':'';$('sum').innerHTML='';return}
- const n=Array(M[k][1].length+1).fill(0);for(const x of v)n[bandOf(k,x)]++;const t=stats(v);
- $('leg').innerHTML='<label>'+M[k][0]+'</label><table>'+n.map((c,i)=>`<tr><td><i style="background:${color(k,i===0?-999:M[k][1][i-1])}"></i>${bandName(k,i)}</td><td>${c}</td><td>${(c*100/v.length).toFixed(2)}%</td></tr>`).join('')+'</table>';
- $('sum').innerHTML=`<p>Count ${t.count} · Mean ${t.mean.toFixed(2)} · LAVG ${t.lavg.toFixed(2)}<br>Min ${t.min} · Max ${t.max} · 5% ${t.p5} · 90% ${t.p90}</p>`}
-function draw(fit){pts.clearLayers();line.clearLayers();const k=cur,vals=active().filter(r=>r[k]!==null&&r[k]!==undefined);
- for(const r of vals)L.circleMarker([r.lat,r.lon],{radius:4,stroke:false,fillOpacity:1,fillColor:color(k,r[k])}).on('click',()=>popup(r)).on('mouseover',()=>{if(mode==='spider')spider(r)}).addTo(pts);
+function summary(){let leg='';
+ for(const k of picked()){const v=active().map(r=>r[k]).filter(x=>x!==null&&x!==undefined);
+  if(!v.length){if(rows.length)leg+=`<label>${M[k][0]}</label><div>Log không có thông số này</div>`;continue}
+  const n=Array(M[k][1].length+1).fill(0);for(const x of v)n[bandOf(k,x)]++;const t=stats(v);
+  leg+='<label>'+M[k][0]+'</label><table>'+n.map((c,i)=>`<tr><td><i style="background:${color(k,i===0?-999:M[k][1][i-1])}"></i>${bandName(k,i)}</td><td>${c}</td><td>${(c*100/v.length).toFixed(2)}%</td></tr>`).join('')+'</table>'
+   +`<div>Count ${t.count} · Mean ${t.mean.toFixed(2)} · LAVG ${t.lavg.toFixed(2)}<br>Min ${t.min} · Max ${t.max} · 5% ${t.p5} · 90% ${t.p90}</div>`}
+ $('leg').innerHTML=leg;$('sum').innerHTML=''}
+// mỗi thông số là một vệt riêng, lệch ngang so với hướng đi để không đè nhau
+function beside(rs,i){if(!i)return rs.map(r=>[r.lat,r.lon]);const z=map.getZoom(),p=rs.map(r=>map.project([r.lat,r.lon],z));let nx=1,ny=0;
+ return p.map((q,j)=>{const a=p[Math.max(0,j-3)],b=p[Math.min(p.length-1,j+3)],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
+  if(len>3){nx=-dy/len;ny=dx/len}return map.unproject([q.x+nx*9*i,q.y+ny*9*i],z)})}
+function draw(fit){pts.clearLayers();line.clearLayers();const all=active();
+ picked().forEach((k,i)=>{const vals=all.filter(r=>r[k]!==null&&r[k]!==undefined),at=beside(vals,i);
+  vals.forEach((r,j)=>L.circleMarker(at[j],{radius:4,stroke:false,fillOpacity:1,fillColor:color(k,r[k])}).on('click',()=>popup(r)).on('mouseover',()=>{if(mode==='spider')spider(r)}).addTo(pts))});
  if(mode==='cover')cover();if(mode==='intel'&&focus)intel(focus,false);
- if(fit&&vals.length)map.fitBounds(vals.map(r=>[r.lat,r.lon]));summary()}
+ if(fit&&all.length)map.fitBounds(all.map(r=>[r.lat,r.lon]));summary()}
+map.on('zoomend',()=>{if(onMap&&picked().length>1&&mode!=='cover'&&mode!=='intel')draw()});
 function popup(r){line.clearLayers();const s=serving(r);if(s)L.polyline([[r.lat,r.lon],[s.c.lat,s.c.lon]],{color:'#d000d0'}).addTo(line);
  L.popup().setLatLng([r.lat,r.lon]).setContent(utc(r.t).time+' UTC<br>'+Object.keys(M).filter(k=>r[k]!=null).map(k=>M[k][0]+': '+r[k]).join('<br>')+`<br>PCI ${r.pci} / EARFCN ${r.earfcn}<br>eNodeB ${Math.floor(r.eci/256)} – Cell ${r.eci%256}`
   +(r.best!==undefined?`<br>Neighbor mạnh nhất: PCI ${r.bpci}, ${r.best} dBm`:'')+(s?`<br><b>${esc(s.c.name)}</b> (${s.d.toFixed(2)} km, ${s.how})`:'')).openOn(map)}
