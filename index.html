@@ -26,7 +26,7 @@ body{display:flex}i{display:inline-block;width:11px;height:11px;margin-right:5px
 <label>Tô màu sector theo</label><select id="cby"><option value="band">Băng tần</option><option value="az">Azimuth</option><option value="cell">Mỗi sector một màu</option><option value="pci">PCI</option></select>
 <div id="pal"></div><p><button id="reset">Trả màu mặc định</button></p><input id="q" placeholder="Tìm tên site / cell…"><div id="tree"></div></div>
 <div id="td" class="tab" hidden>
-<label>Thêm log .trp (chọn nhiều file, hoặc thêm từng lần)</label><input id="trp" type="file" accept=".trp" multiple>
+<label>Thêm log .trp – mỗi lần chọn được cộng thêm (bản v2)</label><input id="trp" type="file" accept=".trp" multiple>
 <div id="logs"></div><p><button id="sendlog">Send to Map View</button></p>
 <details open><summary><b>LTE Serving Cell Signal Quality</b></summary><div id="metrics"></div></details>
 <label>Phân tích</label><select id="mode"><option value="">Thường</option><option value="spider">Spider Move (rê chuột vào điểm đo)</option>
@@ -196,24 +196,26 @@ $('xls').onclick=()=>{const rs=active();if(!rs.length){$('st').textContent='Chư
   out.push([M[k][0],t.count,t.lavg,t.mean,t.min,t.max,t.std,t.var,t.p5,t.p90],[M[k][0],'Band','Count','PDF %','CDF %']);let c=0;
   n.forEach((x,i)=>{c+=x;out.push([M[k][0],bandName(k,i),x,+(x*100/v.length).toFixed(2),+(c*100/v.length).toFixed(2)])})}
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(out),'Statistic Data 1');XLSX.writeFile(wb,'Table_View_Data.xlsx')};
-const files=new Map(); // tên file -> đang tích?
+const sigs=new Map(),files=new Map(); // tên file -> đang tích?
 function listLogs(){$('logs').innerHTML=[...files].map(([n,on])=>`<div style="display:flex;gap:4px;align-items:center;margin:4px 0"><label style="flex:1;margin:0;word-break:break-all"><input type="checkbox"${on?' checked':''} value="${esc(n)}"> ${esc(n)}</label><button data-rm="${esc(n)}" title="Gỡ log này">✕</button></div>`).join('')+(files.size>1?'<button data-rm="*">Gỡ tất cả log</button>':'')}
 function redraw(){line.clearLayers();if(onMap)draw();else{pts.clearLayers();summary()}table()}
 $('logs').onclick=e=>{const n=e.target.dataset.rm;if(n===undefined)return;
- if(n==='*'){files.clear();rows=[]}else{files.delete(n);rows=rows.filter(r=>r.file!==n)}
+ if(n==='*'){files.clear();sigs.clear();rows=[]}else{files.delete(n);for(const [k,v] of sigs)if(v===n)sigs.delete(k);rows=rows.filter(r=>r.file!==n)}
  if(!rows.length){onMap=false;$('ana').innerHTML=''}listLogs();redraw();$('st').textContent='Còn '+files.size+' log, '+rows.length+' mẫu'};
 $('trp').onchange=async e=>{const err=[],note=[];
  for(const f of e.target.files){$('st').textContent='Đang đọc '+f.name+'…';
-  rows=rows.filter(r=>r.file!==f.name);
+  const sig=f.name+'|'+f.size+'|'+f.lastModified;
+  let label=sigs.get(sig);if(!label){label=f.name;for(let i=2;files.has(label);i++)label=f.name+' ('+i+')'}
+  rows=rows.filter(r=>r.file!==label);
   try{const z=await JSZip.loadAsync(f);
    for(const path of Object.keys(z.files).filter(p=>p.endsWith('cdf/data.cdf'))){
     const get=async p=>{const u=await z.file(p).async('uint8array');return new Uint8Array(await new Response(new Blob([u.subarray(8)]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer())};
     const w=z.file(/positions\/wptrack\.xml$/)[0],gps=[];
     if(w)for(const m of (await w.async('string')).matchAll(/<trkpt lat="([-\d.]+)" lon="([-\d.]+)">\s*<time>([^<]+)<\/time>/g))gps.push([Math.floor(Date.parse(m[3])/1000),+m[1],+m[2]]);
     gps.sort((a,b)=>a[0]-b[0]);const diag={},out=parseCdf(await get(path.replace('data.cdf','declarations.cdf')),await get(path),gps,diag);
-    for(const r of out){r.file=f.name;rows.push(r)}
+    for(const r of out){r.file=label;rows.push(r)}
     if(!out.length)note.push(f.name+': 0 mẫu (số giây có RSRP: '+diag.rsrp+', điểm GPS: '+diag.gps+'; trường RSRP trong log: '+(diag.names.join(', ')||'không có')+')')}
-   files.set(f.name,true)}
+   files.set(label,true);sigs.set(sig,label)}
   catch(x){err.push(f.name+': '+x.message)}}
  rows.sort((a,b)=>a.t-b.t);e.target.value='';listLogs();
  $('st').textContent=err.length?'Lỗi: '+err.join('; '):'Đang có '+files.size+' log, '+rows.length+' mẫu.'+(onMap?'':' Bấm "Send to Map View".');if(note.length)$('st').textContent+=' '+note.join('; ');redraw()};
