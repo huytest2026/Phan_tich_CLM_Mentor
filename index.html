@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><title>TRP Viewer – 4G</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1c1c1c;--bd:#ccc}
+@media(prefers-color-scheme:dark){:root{--bg:#1e1e1e;--fg:#eee;--bd:#444}}
+html,body{margin:0;height:100%;font:13px system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+body{display:flex}i{display:inline-block;width:11px;height:11px;margin-right:5px}
+#right{flex:1;display:flex;flex-direction:column;min-width:0}#map{flex:1;min-height:0}#table{height:45%;overflow:auto;border-top:2px solid var(--bd)}#table th{position:sticky;top:0;background:var(--bg)}.m{margin-left:8px}.m span{cursor:pointer}.m.on span{color:#f26522;font-weight:700}label{display:block;margin:8px 0 2px;font-weight:600}table{border-collapse:collapse;width:100%}td,th{border:1px solid var(--bd);padding:2px 5px;text-align:right}
+#side{width:320px;display:flex;flex-direction:column;border-right:1px solid var(--bd);min-height:0}
+.p{padding:6px 10px}.tabs button{width:50%;padding:7px;border:0;border-bottom:2px solid var(--bd);background:none;color:inherit;font-weight:600;cursor:pointer}
+.tabs .on{border-color:#f26522}.tab{flex:1;overflow:auto;padding:0 10px}details{margin-left:4px}summary{cursor:pointer}
+.c{margin-left:20px;cursor:pointer}.c:hover{color:#f26522}.lb{background:none;border:0;box-shadow:none;color:#0000d0;font:11px system-ui;text-shadow:0 0 2px #fff}.lb:before{display:none}
+#q{width:100%;box-sizing:border-box}
+</style></head><body>
+<div id="side">
+<div class="tabs"><button id="bc" class="on">Cells</button><button id="bd">Dataset</button></div>
+<div id="tc" class="tab">
+<label>Nhập cell file (Excel/CSV/TEMS XML)</label><input id="cell" type="file" accept=".xlsx,.xls,.csv,.xml">
+<p><button id="send">Send to Map View</button> <button id="clr">Remove all cell sites</button><br>
+<label><input type="checkbox" id="names" checked> Hiện tên cell, azimuth khi zoom gần</label></p>
+<label>Tô màu sector theo</label><select id="cby"><option value="band">Băng tần</option><option value="az">Azimuth</option><option value="cell">Mỗi sector một màu</option><option value="pci">PCI</option></select>
+<div id="pal"></div><p><button id="reset">Trả màu mặc định</button></p><input id="q" placeholder="Tìm tên site / cell…"><div id="tree"></div></div>
+<div id="td" class="tab" hidden>
+<label>Nhập log .trp (chọn nhiều được)</label><input id="trp" type="file" accept=".trp" multiple>
+<div id="logs"></div><p><button id="sendlog">Send to Map View</button></p>
+<details open><summary><b>LTE Serving Cell Signal Quality</b></summary><div id="metrics"></div></details>
+<label>Phân tích</label><select id="mode"><option value="">Thường</option><option value="spider">Spider Move (rê chuột vào điểm đo)</option>
+<option value="cover">Sector Coverage</option><option value="intel">Sector Coverage Intelligence (bấm vào sector)</option></select><div id="ana"></div>
+<p><button id="tbtn">Table View</button> <button id="xls">Xuất Excel</button></p>
+<div>☑ chọn cột cho bảng/Excel · bấm tên để hiện lên map</div>
+<div id="leg"></div><div id="sum"></div></div>
+<div class="p" id="st"></div>
+<details class="p"><summary>Dùng bản đồ Google (cần API key)</summary><input id="gkey" type="password" placeholder="Google Maps API key"> <button id="gbtn">Bật</button></details>
+</div><div id="right"><div id="map"></div><div id="table" hidden></div></div>
+<script>
+// ===== PARSER =====
+function varint(b,p){let r=0,m=1,c;do{c=b[p.i++];r+=(c&127)*m;m*=128}while(c&128);return r}
+function fields(b,s,e,cb){const p={i:s};while(p.i<e){const k=varint(b,p),f=Math.floor(k/8),w=k%8;
+ if(w===0)cb(f,w,varint(b,p));else if(w===2){const n=varint(b,p);cb(f,w,p.i,p.i+n);p.i+=n}
+ else if(w===5){cb(f,w,p.i);p.i+=4}else if(w===1){cb(f,w,p.i);p.i+=8}else throw Error('Định dạng lạ')}}
+function records(b,cb){const p={i:0};while(p.i<b.length){const n=varint(b,p);cb(p.i,p.i+n);p.i+=n}}
+const S='Radio.Lte.ServingCell[].',N='Radio.Lte.Neighbor[].';
+const WANT={'Location.Latitude':['lat'],'Location.Longitude':['lon'],
+ [S+'Rsrp']:['rsrp'],[S+'Rsrq']:['rsrq'],[S+'RsSinr']:['sinr'],[S+'Pci']:['pci'],
+ [S+'Rssi']:['rssi'],[S+'Downlink.Pathloss']:['pathloss'],[S+'Pdsch.Sinr']:['pdsch'],[S+'Pusch.TxPower']:['txpwr'],
+ [S+'Downlink.Earfcn']:['earfcn'],[S+'CellIdentity.Complete']:['eci'],
+ [N+'Rsrp']:['nrsrp'],[N+'Pci']:['npci']};
+const KPIS=['rsrp','rsrq','sinr','rssi','pathloss','pdsch','txpwr'];
+function parseCdf(decl,data,gps,diag,bin=2){
+ const seen=new Set();gps=gps||[];let gi=0,nr=0;
+ const ids=new Map(),td=new TextDecoder();
+ records(decl,(s,e)=>{let name,id=0;fields(decl,s,e,(f,w,a,z)=>{if(f===1&&w===2)name=td.decode(decl.subarray(a,z));if(f===2&&w===0)id=a});
+  if(name===undefined)return;const dim=name.match(/\[(\d+)\]/),x=WANT[name.replace(/\[\d+\]/,'[]')];if(name.startsWith('Radio.'))seen.add(name);
+  if(x)for(let k=0,n=dim?+dim[1]:1;k<n;k++)ids.set(id+k,[x[0],k])});
+ const dv=new DataView(data.buffer,data.byteOffset),secs=new Map(),last={};
+ records(data,(s,e)=>{let t=0;fields(data,s,e,(f,w,a,z)=>{
+   if(f===1&&w===2)fields(data,a,z,(g,_,v)=>{if(g===1)t=v});
+   if(f!==3||w!==2)return;let key,val;
+   fields(data,a,z,(g,gw,v)=>{if(g===1)key=ids.get(v);else if((g===6||g===9)&&gw===0)val=v;else if(g===10&&gw===5)val=dv.getFloat32(v,true)});
+   if(!key||val===undefined)return;const[n,k]=key;
+   if((n==='rsrp'||n==='nrsrp')&&(val>=-20||val<-160))return;if(n==='rsrq'&&(val>=0||val<-40))return;
+   if(n==='lat'||n==='lon'){last[n]=val;return}
+   if(k&&n[0]!=='n')return;
+   if(n==='pci'||n==='earfcn'||n==='eci')last[n]=val;
+   const tb=Math.floor(t/bin)*bin;let r=secs.get(tb);if(!r)secs.set(tb,r={t:tb,a:{},nb:{}});
+   if(KPIS.includes(n)){(r.a[n]||(r.a[n]=[])).push(val);Object.assign(r,{lat:last.lat,lon:last.lon,pci:last.pci,earfcn:last.earfcn,eci:last.eci})}
+   else if(n==='nrsrp'||n==='npci')(r.nb[k]||(r.nb[k]={}))[n]=val;
+ })});
+ const out=[];
+ for(const r of [...secs.values()].sort((x,y)=>x.t-y.t)){
+  if(!r.a.rsrp)continue;nr++;
+  if((!r.lat||!r.lon)&&gps.length){while(gi<gps.length-1&&gps[gi+1][0]<=r.t)gi++;const p=gps[gi],q=gps[gi+1];
+   if(q&&r.t>=p[0]&&(q[0]-p[0]<=60||Math.hypot(q[1]-p[1],(q[2]-p[2])*.96)<.0005)){const f=(r.t-p[0])/(q[0]-p[0]||1);r.lat=p[1]+(q[1]-p[1])*f;r.lon=p[2]+(q[2]-p[2])*f}
+   else if(Math.abs(p[0]-r.t)<=5){r.lat=p[1];r.lon=p[2]}}
+  if(!r.lat||!r.lon)continue;
+  for(const n of KPIS)r[n]=r.a[n]?+(r.a[n].reduce((x,y)=>x+y)/r.a[n].length).toFixed(1):null;
+  for(const c of Object.values(r.nb))if(c.nrsrp!==undefined&&(r.best===undefined||c.nrsrp>r.best)){r.best=+c.nrsrp.toFixed(1);r.bpci=c.npci}
+  r.nbl=Object.values(r.nb).filter(c=>c.nrsrp!==undefined&&c.npci!==undefined).sort((a,b)=>b.nrsrp-a.nrsrp).slice(0,8).map(c=>[c.npci,+c.nrsrp.toFixed(1)]);
+  delete r.a;delete r.nb;out.push(r)}
+ if(diag)Object.assign(diag,{rsrp:nr,gps:gps.length,names:[...seen].filter(n=>/rsrp/i.test(n)).slice(0,6)});
+ return out}
+function parseCells(js){
+ const num=v=>v===undefined||v===''?NaN:parseFloat(String(v).replace(',','.'));
+ const pick=(o,list)=>{const ks=Object.keys(o);for(const re of list){const k=ks.find(k=>re.test(k.trim()));if(k!==undefined)return o[k]}};
+ return js.map(o=>({name:pick(o,[/^cell ?name$/i,/^mã cell$/i,/cell|tên|site/i])??'',lat:num(pick(o,[/^lat/i])),lon:num(pick(o,[/^(lon|lng)/i])),
+  az:num(pick(o,[/^azi/i,/^dir/i])),pci:num(pick(o,[/^pci$/i,/physical/i])),earfcn:num(pick(o,[/^earfcn/i]))||0,
+  enb:num(pick(o,[/^e?nodeb ?id$/i])),ci:num(pick(o,[/^ci$/i,/^cell ?id$/i])),site:pick(o,[/^site ?name$/i,/^mã trạm$/i,/^site/i])??'',band:pick(o,[/^băng tần$/i,/^band$/i])??''})).filter(c=>isFinite(c.lat)&&isFinite(c.lon))}
+function stats(v){const n=v.length,s=[...v].sort((a,b)=>a-b),mean=v.reduce((a,b)=>a+b,0)/n,va=v.reduce((a,b)=>a+(b-mean)**2,0)/n;
+ return{count:n,lavg:10*Math.log10(v.reduce((a,b)=>a+10**(b/10),0)/n),mean,min:s[0],max:s[n-1],std:Math.sqrt(va),var:va,p5:s[Math.floor((n-1)*.05)],p90:s[Math.floor((n-1)*.9)]}}
+function parseXmlCells(xml){const get=(b,t)=>{const m=b.match(new RegExp('<'+t+'(?: [^>]*)?>([^<]*)</'+t+'>'));return m?m[1].trim():''};
+ return xml.split('<LTE_CELL>').slice(1).map(b=>{const name=get(b,'CELLNAME');return{'Cell Name':name,'Site Name':name.replace(/\d{2}(?=-[A-Z]+$)/,''),Latitude:get(b,'LATITUDE'),Longitude:get(b,'LONGITUDE'),
+  Azimuth:get(b,'DIRECTION'),Pci:get(b,'PHYSICAL_LAYER_CELL_ID'),EARFCN:get(b,'EARFCN_DL'),'ENODEB ID':get(b,'ENODEB_ID')||get(b,'ENODEBID'),Ci:get(b,'LOCALCELLID')}})}
+// ===== END PARSER =====
+if(typeof document!=='undefined'){
+const map=L.map('map',{preferCanvas:true}).setView([16.46,107.6],11);
+const osm=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{attribution:'© Esri',maxNativeZoom:19,maxZoom:21}).addTo(map);
+const layers=L.control.layers({'Đường phố':osm,'Vệ tinh':L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{attribution:'© Esri',maxNativeZoom:19,maxZoom:21})},null,{collapsed:false}).addTo(map);
+const sec=L.layerGroup().addTo(map),line=L.layerGroup().addTo(map),pts=L.layerGroup().addTo(map),lab=L.layerGroup().addTo(map);
+let rows=[],cells=[],shown=[];const $=id=>document.getElementById(id);
+const M={rsrp:['Serving Cell RSRP (dBm)',[-120,-110,-100,-90,-70]],sinr:['RS SINR Carrier 1 (dB)',[-10,0,5,10,15,20,25,30]],
+ rsrq:['Serving Cell RSRQ (dB)',[-17,-14,-11,-8]],rssi:['Serving RSSI (dBm)',[-100,-90,-80,-70,-60]],pathloss:['Serving Cell DL Pathloss (dB)',[90,100,110,120,130]],
+ pdsch:['Serving Cell SINR-PDSCH (dB)',[0,5,10,15,20,25]],txpwr:['PUSCH Tx Power (dBm)',[-10,0,10,15,20]]};
+const PAL={5:['#111111','#e01b1b','#ff8c00','#f5e000','#00e000','#1a3cff'],4:['#e01b1b','#ff8c00','#f5e000','#00e000','#1a3cff'],6:['#111111','#e01b1b','#ff8c00','#f5e000','#00e000','#00d0e0','#1a3cff'],
+ 8:['#111111','#e01b1b','#ff8c00','#f5e000','#a0e000','#00e000','#00d0e0','#1a3cff','#0a1a80']};
+const bandOf=(k,v)=>{const i=M[k][1].findIndex(t=>v<t);return i<0?M[k][1].length:i};
+const color=(k,v)=>{const p=PAL[M[k][1].length];return k==='pathloss'?p[p.length-1-bandOf(k,v)]:p[bandOf(k,v)]};
+const bandName=(k,i)=>{const t=M[k][1];return i===0?'[Min, '+t[0]+')':i===t.length?'['+t[i-1]+', Max]':'['+t[i-1]+', '+t[i]+')'};
+const BAND={L900:'#d00000',L1800:'#f26522',L2100:'#0060e0'};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const time=t=>new Date(t*1000).toLocaleString('vi-VN');
+function dist(a,b){return Math.hypot(a.lat-b.lat,(a.lon-b.lon)*Math.cos(a.lat*Math.PI/180))*111.32}
+const exact=r=>cells.find(c=>c.enb===Math.floor(r.eci/256)&&c.ci===r.eci%256);
+function offAz(c,r){if(!isFinite(c.az))return 0;const b=Math.atan2((r.lon-c.lon)*Math.cos(c.lat*Math.PI/180),r.lat-c.lat)*180/Math.PI;return Math.abs(((b-c.az)%360+540)%360-180)}
+function byPci(r,pci){let c,best=1e9,bd;for(const x of cells)if(x.pci===pci&&!/^NB-/i.test(x.name)&&(!x.earfcn||!r.earfcn||x.earfcn===r.earfcn)){const d=dist(r,x);if(d>10)continue;const sc=d*(offAz(x,r)>90?3:1);if(sc<best){best=sc;c=x;bd=d}}return c&&{c,d:bd,how:'đoán theo PCI'}}
+function serving(r){const c=exact(r);return c?{c,d:dist(r,c),how:'eNodeB + CI'}:byPci(r,r.pci)}
+// ----- tabs -----
+for(const [b,t] of [['bc','tc'],['bd','td']])$(b).onclick=()=>{for(const [x,y] of [['bc','tc'],['bd','td']]){$(x).classList.toggle('on',x===b);$(y).hidden=y!==t}};
+// ----- cells -----
+const info=c=>`<b>${esc(c.name)}</b><br>Site: ${esc(c.site)}<br>eNodeB ${c.enb} – CI ${c.ci}<br>${esc(c.band)} – PCI ${c.pci}<br>Azimuth ${isFinite(c.az)?c.az:'—'}`;
+function radius(c){const mpp=156543*Math.cos(c.lat*Math.PI/180)/2**map.getZoom();
+ return Math.max(120,14*mpp)*({L900:1.3,L2100:.7}[c.band]||1)}
+function shape(c){const R=radius(c)/111320,k=Math.cos(c.lat*Math.PI/180),has=isFinite(c.az),p=has?[[c.lat,c.lon]]:[];
+ for(let a=has?c.az-25:0;a<=(has?c.az+25:360);a+=has?10:30){const q=a*Math.PI/180;p.push([c.lat+R*Math.cos(q),c.lon+R*Math.sin(q)/k])}return p}
+function drawCells(){sec.clearLayers();for(const c of shown){const col=cellColor(c);
+ c.layer=L.polygon(shape(c),{color:col,weight:c===focus?4:1.5,fillColor:col,fillOpacity:c===focus?.6:.15}).on('click',e=>{if(mode==='intel')intel(c);else L.popup().setLatLng(e.latlng).setContent(popCell(c)).openOn(map)}).addTo(sec)}top_();labels()}
+function top_(){line.eachLayer(l=>l.bringToFront());pts.eachLayer(l=>l.bringToFront())}
+function labels(){lab.clearLayers();if(!$('names').checked||map.getZoom()<14)return;const v=map.getBounds();let n=0;
+ for(const c of shown){if(!v.contains([c.lat,c.lon]))continue;if(++n>300)break;
+  const R=radius(c)/111320,q=(isFinite(c.az)?c.az:0)*Math.PI/180;
+  L.tooltip({permanent:true,direction:'center',className:'lb'}).setLatLng([c.lat+R*1.2*Math.cos(q),c.lon+R*1.2*Math.sin(q)/Math.cos(c.lat*Math.PI/180)])
+   .setContent(esc(c.name)+(isFinite(c.az)?' ('+c.az+')':'')).addTo(lab)}}
+function send(list){shown=list;drawCells();if(list.length)map.fitBounds(list.map(c=>[c.lat,c.lon]));$('st').textContent='Đang hiện '+list.length+' cell trên map'}
+function tree(){const q=$('q').value.trim().toLowerCase(),sites=new Map();
+ cells.forEach((c,i)=>{if(q&&!(c.name+' '+c.site).toLowerCase().includes(q))return;if(!sites.has(c.site))sites.set(c.site,[]);sites.get(c.site).push(i)});
+ $('tree').innerHTML=cells.length?`<details open><summary><b>Sites (${sites.size}) – ${cells.length} cell</b></summary>`+[...sites].map(([n,l])=>
+  `<details data-s="${l.join(',')}"><summary>${esc(n)} (${l.length})</summary></details>`).join('')+'</details>':''}
+$('tree').addEventListener('toggle',e=>{const d=e.target;if(!d.dataset.s||d.children.length>1||!d.open)return;
+ const ids=d.dataset.s.split(',');d.insertAdjacentHTML('beforeend',`<div class="c" data-site="${ids}">➤ Send site to Map View</div>`+ids.map(i=>`<div class="c" data-i="${i}">${esc(cells[i].name)}</div>`).join(''))},true);
+$('tree').onclick=e=>{const t=e.target.dataset;
+ if(t.site){send(t.site.split(',').map(i=>cells[i]))}
+ else if(t.i!==undefined){const c=cells[t.i];if(!shown.includes(c)){shown.push(c)}map.setView([c.lat,c.lon],16);drawCells();if(mode==='intel')intel(c);else L.popup().setLatLng([c.lat,c.lon]).setContent(popCell(c)).openOn(map)}};
+$('q').oninput=tree;$('send').onclick=()=>cells.length?send(cells.slice()):$('st').textContent='Chưa nhập cell file';
+$('clr').onclick=()=>removeAll();$('names').onchange=labels;
+map.on('zoomend',drawCells);map.on('moveend',labels);
+$('cell').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('st').textContent='Đang đọc cell file…';
+ try{let js;if(/\.xml$/i.test(f.name))js=parseXmlCells(await f.text());else{const wb=XLSX.read(await f.arrayBuffer());js=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]])}
+  cells=parseCells(js)
+  .sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  shown=[];own.clear();group.clear();focus=null;drawCells();tree();palette();$('st').textContent=cells.length?'Đã nhập '+cells.length+' cell. Bấm "Send to Map View".':'Không nhận được cột Lat/Long'}
+ catch(x){$('st').textContent='Lỗi đọc cell file: '+x.message}};
+// ----- dataset -----
+let cur='rsrp',onMap=false;
+const picked=()=>{const l=[...document.querySelectorAll('#metrics input:checked')].map(x=>x.value);return l.length?l:[cur]};
+const active=()=>{const on=new Set([...document.querySelectorAll('#logs input:checked')].map(x=>x.value));return rows.filter(r=>on.has(r.file))};
+$('metrics').innerHTML=Object.keys(M).map(k=>`<div class="m${k===cur?' on':''}" data-k="${k}"><input type="checkbox" value="${k}"${k==='rsrp'||k==='sinr'?' checked':''}> <span>${M[k][0]}</span></div>`).join('');
+$('metrics').onclick=e=>{if(e.target.tagName==='INPUT'){table();return}const d=e.target.closest('.m');if(!d)return;cur=d.dataset.k;
+ document.querySelectorAll('.m').forEach(x=>x.classList.toggle('on',x===d));onMap=true;draw()};
+const utc=t=>{const d=new Date(t*1000);return{time:d.toISOString().slice(11,19)+'.000',date:(d.getUTCMonth()+1)+'/'+d.getUTCDate()+'/'+d.getUTCFullYear()}};
+function summary(){const k=cur,v=active().map(r=>r[k]).filter(x=>x!==null&&x!==undefined);
+ if(!v.length){$('leg').innerHTML=rows.length?'<p>Log không có thông số này</p>':'';$('sum').innerHTML='';return}
+ const n=Array(M[k][1].length+1).fill(0);for(const x of v)n[bandOf(k,x)]++;const t=stats(v);
+ $('leg').innerHTML='<label>'+M[k][0]+'</label><table>'+n.map((c,i)=>`<tr><td><i style="background:${color(k,i===0?-999:M[k][1][i-1])}"></i>${bandName(k,i)}</td><td>${c}</td><td>${(c*100/v.length).toFixed(2)}%</td></tr>`).join('')+'</table>';
+ $('sum').innerHTML=`<p>Count ${t.count} · Mean ${t.mean.toFixed(2)} · LAVG ${t.lavg.toFixed(2)}<br>Min ${t.min} · Max ${t.max} · 5% ${t.p5} · 90% ${t.p90}</p>`}
+function draw(fit){pts.clearLayers();line.clearLayers();const k=cur,vals=active().filter(r=>r[k]!==null&&r[k]!==undefined);
+ for(const r of vals)L.circleMarker([r.lat,r.lon],{radius:4,stroke:false,fillOpacity:1,fillColor:color(k,r[k])}).on('click',()=>popup(r)).on('mouseover',()=>{if(mode==='spider')spider(r)}).addTo(pts);
+ if(mode==='cover')cover();if(mode==='intel'&&focus)intel(focus,false);
+ if(fit&&vals.length)map.fitBounds(vals.map(r=>[r.lat,r.lon]));summary()}
+function popup(r){line.clearLayers();const s=serving(r);if(s)L.polyline([[r.lat,r.lon],[s.c.lat,s.c.lon]],{color:'#d000d0'}).addTo(line);
+ L.popup().setLatLng([r.lat,r.lon]).setContent(utc(r.t).time+' UTC<br>'+Object.keys(M).filter(k=>r[k]!=null).map(k=>M[k][0]+': '+r[k]).join('<br>')+`<br>PCI ${r.pci} / EARFCN ${r.earfcn}<br>eNodeB ${Math.floor(r.eci/256)} – Cell ${r.eci%256}`
+  +(r.best!==undefined?`<br>Neighbor mạnh nhất: PCI ${r.bpci}, ${r.best} dBm`:'')+(s?`<br><b>${esc(s.c.name)}</b> (${s.d.toFixed(2)} km, ${s.how})`:'')).openOn(map)}
+function tableData(){const ks=picked();return[['Time','Date','Latitude','Longitude',...ks.map(k=>M[k][0])],...active().map(r=>{const d=utc(r.t);return[d.time,d.date,+r.lat.toFixed(7),+r.lon.toFixed(7),...ks.map(k=>r[k]??'')]})]}
+function table(){if($('table').hidden)return;const [h,...b]=tableData();
+ $('table').innerHTML='<table><tr><th></th>'+h.map(x=>`<th>${x}</th>`).join('')+'</tr>'+b.map((r,i)=>`<tr data-i="${i}"><td>${i+1}</td>`+r.map(x=>`<td>${x}</td>`).join('')+'</tr>').join('')+'</table>'}
+$('table').onclick=e=>{const tr=e.target.closest('tr[data-i]');if(!tr)return;const r=active()[tr.dataset.i];map.setView([r.lat,r.lon],16);popup(r)};
+$('tbtn').onclick=()=>{$('table').hidden=!$('table').hidden;table();map.invalidateSize()};
+$('xls').onclick=()=>{const rs=active();if(!rs.length){$('st').textContent='Chưa có dữ liệu log';return}
+ const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(tableData()),'Metric Group 1');
+ const out=[['Metric','Count','LAVG','Mean','Min','Max','StdDevp','Variance','5%-ile','90%-ile']];
+ for(const k of picked()){const v=rs.map(r=>r[k]).filter(x=>x!=null);if(!v.length)continue;const t=stats(v),n=Array(M[k][1].length+1).fill(0);for(const x of v)n[bandOf(k,x)]++;
+  out.push([M[k][0],t.count,t.lavg,t.mean,t.min,t.max,t.std,t.var,t.p5,t.p90],[M[k][0],'Band','Count','PDF %','CDF %']);let c=0;
+  n.forEach((x,i)=>{c+=x;out.push([M[k][0],bandName(k,i),x,+(x*100/v.length).toFixed(2),+(c*100/v.length).toFixed(2)])})}
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(out),'Statistic Data 1');XLSX.writeFile(wb,'Table_View_Data.xlsx')};
+$('trp').onchange=async e=>{rows=[];const err=[],names=[],note=[];
+ for(const f of e.target.files){$('st').textContent='Đang đọc '+f.name+'…';
+  try{const z=await JSZip.loadAsync(f);
+   for(const path of Object.keys(z.files).filter(p=>p.endsWith('cdf/data.cdf'))){
+    const get=async p=>{const u=await z.file(p).async('uint8array');return new Uint8Array(await new Response(new Blob([u.subarray(8)]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer())};
+    const w=z.file(/positions\/wptrack\.xml$/)[0],gps=[];
+    if(w)for(const m of (await w.async('string')).matchAll(/<trkpt lat="([-\d.]+)" lon="([-\d.]+)">\s*<time>([^<]+)<\/time>/g))gps.push([Math.floor(Date.parse(m[3])/1000),+m[1],+m[2]]);
+    gps.sort((a,b)=>a[0]-b[0]);const diag={},out=parseCdf(await get(path.replace('data.cdf','declarations.cdf')),await get(path),gps,diag);
+    for(const r of out){r.file=f.name;rows.push(r)}
+    if(!out.length)note.push(f.name+': 0 mẫu (số giây có RSRP: '+diag.rsrp+', điểm GPS: '+diag.gps+'; trường RSRP trong log: '+(diag.names.join(', ')||'không có')+')')}
+   names.push(f.name)}
+  catch(x){err.push(f.name+': '+x.message)}}
+ $('logs').innerHTML=names.map(n=>`<label><input type="checkbox" checked value="${esc(n)}"> ${esc(n)}</label>`).join('');
+ $('st').textContent=err.length?'Lỗi: '+err.join('; '):'Đã đọc '+rows.length+' mẫu. Bấm "Send to Map View".';if(note.length)$('st').textContent+=' '+note.join('; ');onMap=false;pts.clearLayers();line.clearLayers();summary();table()};
+$('sendlog').onclick=()=>{if(!rows.length){if(!/0 mẫu|Lỗi/.test($('st').textContent))$('st').textContent='Chưa có mẫu nào để đưa lên map';return}onMap=true;draw(true)};
+$('logs').onchange=()=>{if(onMap)draw();else summary();table()};
+// ----- Google (Map Tiles API chính thức) -----
+$('gbtn').onclick=async()=>{const key=$('gkey').value.trim();if(!key)return;
+ try{const res=await fetch('https://tile.googleapis.com/v1/createSession?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mapType:'roadmap',language:'vi-VN',region:'VN'})});
+  const j=await res.json();if(!j.session)throw Error(j.error?.message||'Không tạo được session');
+  const g=L.tileLayer(`https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=${j.session}&key=${encodeURIComponent(key)}`,{attribution:'Google',maxZoom:22});
+  map.removeLayer(osm);g.addTo(map);layers.addBaseLayer(g,'Google Map');$('st').textContent='Đã bật bản đồ Google'}
+ catch(x){$('st').textContent='Lỗi Google Map: '+x.message}};
+// ----- màu sector, spider, coverage -----
+let mode='',focus=null;const own=new Map(),group=new Map();
+const HEX=['#e01b1b','#00a000','#1e66ff','#ff8c00','#a000d0','#00b8c8','#e0007a','#8b4513','#808000','#000080','#ffb000','#006060'];
+const ckey=c=>c.name+'|'+c.lat+'|'+c.lon;
+const gkey=c=>{const by=$('cby').value;return by==='band'?String(c.band):by==='az'?String(isFinite(c.az)?c.az:'—'):by==='pci'?String(c.pci):ckey(c)};
+function hash(t){let h=0;for(const ch of t)h=(h*31+ch.charCodeAt(0))>>>0;return h}
+function cellColor(c){if(own.has(ckey(c)))return own.get(ckey(c));const by=$('cby').value,g=by+':'+gkey(c);
+ if(group.has(g))return group.get(g);if(by==='band')return BAND[c.band]||'#f26522';
+ if(by==='az')return HEX[Math.floor((((c.az||0)%360)+360)%360/30)];
+ return HEX[(by==='pci'?(c.pci||0):hash(ckey(c)))%HEX.length]}
+function popCell(c){const d=document.createElement('div');d.innerHTML=info(c)+`<br>Màu sector <input type="color" value="${cellColor(c)}"> <br><button>Gỡ site này khỏi map</button>`;
+ d.querySelector('input').onchange=e=>{own.set(ckey(c),e.target.value);map.closePopup();refresh()};
+ d.querySelector('button').onclick=()=>{shown=shown.filter(x=>x.site!==c.site);map.closePopup();refresh()};return d}
+function palette(){const by=$('cby').value;if(by==='cell'||!cells.length){$('pal').innerHTML=by==='cell'?'Bấm vào một sector để đổi màu':'';return}
+ const m=new Map();for(const c of cells)if(!m.has(gkey(c)))m.set(gkey(c),c);
+ const l=[...m].sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true}));
+ $('pal').innerHTML='<div style="max-height:130px;overflow:auto">'+l.map(([k,c])=>`<div><input type="color" data-g="${esc(by+':'+k)}" value="${group.get(by+':'+k)||cellColor({...c,name:'',lat:0,lon:0})}"> ${esc(k)}</div>`).join('')+'</div>'}
+$('pal').onchange=e=>{group.set(e.target.dataset.g,e.target.value);refresh()};
+$('cby').onchange=()=>{palette();refresh()};
+$('reset').onclick=()=>{own.clear();group.clear();palette();refresh()};
+function refresh(){drawCells();if(onMap)draw();else line.clearLayers()}
+function removeAll(){shown=[];focus=null;sec.clearLayers();lab.clearLayers();line.clearLayers();map.closePopup();$('st').textContent='Đã gỡ toàn bộ cell khỏi map'}
+const seg=(r,c,col,w,dash)=>L.polyline([[r.lat,r.lon],[c.lat,c.lon]],{color:col,weight:w,opacity:.8,dashArray:dash,interactive:false}).addTo(line);
+function spider(r){line.clearLayers();const s=serving(r),out=[`<b>${utc(r.t).time} UTC</b> – RSRP ${r.rsrp}`];
+ if(s){seg(r,s.c,'#0000e0',4);out.push(`Serving: ${esc(s.c.name)} (${s.d.toFixed(2)} km, ${s.how})`)}else out.push(`Serving PCI ${r.pci}: không tìm thấy trong cell file`);
+ for(const [pci,v] of r.nbl||[]){const n=byPci(r,pci);if(n&&n.c!==s?.c){seg(r,n.c,'#1e66ff',1,'5 4');out.push(`Neighbor: ${esc(n.c.name)} – PCI ${pci}, ${v} dBm`)}}
+ $('ana').innerHTML=out.join('<br>')}
+function groups(){const g=new Map();let miss=0;for(const r of active()){const s=serving(r);if(!s){miss++;continue}if(!g.has(s.c))g.set(s.c,[]);g.get(s.c).push(r)}return{g,miss}}
+const avg=(l,k)=>{const v=l.map(r=>r[k]).filter(x=>x!=null);return v.length?(v.reduce((a,b)=>a+b,0)/v.length).toFixed(1):'—'};
+function need(){if(!cells.length||!active().length){$('ana').innerHTML='Cần nhập cả cell file và log';return true}
+ if(!shown.length){shown=cells.slice();drawCells()}return false}
+function cover(){if(need())return;line.clearLayers();pts.clearLayers();const {g,miss}=groups();
+ for(const [c,l] of g){const col=cellColor(c);for(const r of l){seg(r,c,col,1);L.circleMarker([r.lat,r.lon],{radius:4,stroke:false,fillOpacity:1,fillColor:col}).on('click',()=>popup(r)).addTo(pts)}}
+ $('ana').innerHTML='<table><tr><th>Sector</th><th>Mẫu</th><th>RSRP</th></tr>'+[...g].sort((a,b)=>b[1].length-a[1].length).map(([c,l])=>`<tr><td><i style="background:${cellColor(c)}"></i>${esc(c.name)}</td><td>${l.length}</td><td>${avg(l,'rsrp')}</td></tr>`).join('')+'</table>'+(miss?`<p>${miss} mẫu không ghép được sector</p>`:'')}
+function intel(c,fit=true){if(need())return;focus=c;drawCells();line.clearLayers();pts.clearLayers();
+ const {g}=groups(),l=g.get(c)||[],nb=active().filter(r=>(r.nbl||[]).some(([p])=>p===c.pci&&byPci(r,p)?.c===c));
+ for(const r of active())L.circleMarker([r.lat,r.lon],{radius:3,stroke:false,fillOpacity:.5,fillColor:'#999'}).on('click',()=>popup(r)).addTo(pts);
+ for(const r of nb)L.circleMarker([r.lat,r.lon],{radius:4,color:'#7000c0',weight:2,fill:false}).on('click',()=>popup(r)).addTo(pts);
+ for(const r of l){seg(r,c,cellColor(c),1);L.circleMarker([r.lat,r.lon],{radius:5,stroke:false,fillOpacity:1,fillColor:color('rsrp',r.rsrp)}).on('click',()=>popup(r)).addTo(pts)}
+ if(fit&&l.length)map.fitBounds([[c.lat,c.lon],...l.map(r=>[r.lat,r.lon])]);
+ const d=l.map(r=>dist(r,c)),back=l.filter(r=>offAz(c,r)>90).length;
+ $('ana').innerHTML=`<p><b>${esc(c.name)}</b><br>Mẫu phục vụ: ${l.length} (${(l.length*100/active().length).toFixed(1)}%)<br>Mẫu chỉ thấy là neighbor: ${nb.length} (vòng tím)`
+  +(l.length?`<br>RSRP TB ${avg(l,'rsrp')} · SINR TB ${avg(l,'sinr')}<br>Xa nhất ${Math.max(...d).toFixed(2)} km<br>Lệch azimuth &gt; 90°: ${back} mẫu (${(back*100/l.length).toFixed(0)}%)`:'')+'</p>'}
+$('mode').onchange=()=>{mode=$('mode').value;focus=null;line.clearLayers();$('ana').innerHTML='';
+ if(mode&&!active().length){$('ana').innerHTML='Hãy nhập log trước';return}onMap=true;if(mode==='cover'&&$('cby').value==='band'){$('cby').value='cell';palette()}drawCells();draw();
+ if(mode==='cover'){const b=[];line.eachLayer(l=>b.push(...l.getLatLngs()));if(b.length)map.fitBounds(b)}
+ if(mode==='spider'){if(!shown.length){shown=cells.slice();drawCells()}$('ana').innerHTML='Rê chuột vào điểm đo'}
+ if(mode==='intel')$('ana').innerHTML=need()?$('ana').innerHTML:'Bấm vào một sector trên map'};
+map.on('contextmenu',e=>{const d=document.createElement('div');d.innerHTML='<button>Remove all cell sites</button><br><button>Hiện lại toàn bộ cell</button><br><button>Xóa đường spider / điểm đo</button>';
+ const [a,b,c]=d.querySelectorAll('button');a.onclick=removeAll;b.onclick=()=>{map.closePopup();shown=cells.slice();refresh()};
+ c.onclick=()=>{map.closePopup();line.clearLayers();pts.clearLayers();onMap=false;mode='';focus=null;$('mode').value='';$('ana').innerHTML='';drawCells()};
+ L.popup().setLatLng(e.latlng).setContent(d).openOn(map)});
+}
+</script></body></html>
