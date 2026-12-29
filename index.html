@@ -10,15 +10,15 @@
 @media(prefers-color-scheme:dark){:root{--bg:#1e1e1e;--fg:#eee;--bd:#444}}
 html,body{margin:0;height:100%;font:13px system-ui,sans-serif;background:var(--bg);color:var(--fg)}
 body{display:flex}i{display:inline-block;width:11px;height:11px;margin-right:5px}
-#right{flex:1;display:flex;flex-direction:column;min-width:0}#maps{flex:1;display:flex;min-height:0}#map,#map2{flex:1;min-width:0}#map2{border-left:3px solid #f26522}[hidden]{display:none!important}#cmp{max-height:42%;overflow:auto;border-top:2px solid var(--bd);padding:4px 8px}.g{border:1px solid var(--bd);border-radius:4px;padding:5px;margin:6px 0}.g input[type=file]{width:100%;margin-top:4px}.tag{background:#fff;color:#111;padding:4px 8px;border-radius:4px;box-shadow:0 1px 4px #0006;font-weight:600}#table{height:45%;overflow:auto;border-top:2px solid var(--bd)}#table th{position:sticky;top:0;background:var(--bg)}.m{margin-left:8px}.m span{cursor:pointer}.m.on span{color:#f26522;font-weight:700}label{display:block;margin:8px 0 2px;font-weight:600}table{border-collapse:collapse;width:100%}td,th{border:1px solid var(--bd);padding:2px 5px;text-align:right}
+#right{flex:1;display:flex;flex-direction:column;min-width:0}#maps{flex:1;display:flex;min-height:0}#map,#map2{flex:1;min-width:0}#map2{border-left:3px solid #f26522}[hidden]{display:none!important}.flag{background:none;border:0;white-space:nowrap;font:600 11px system-ui;color:#111;text-shadow:0 0 3px #fff,0 0 3px #fff}.flag svg{vertical-align:bottom}#bsres{max-height:45%;overflow:auto;border-top:2px solid var(--bd);padding:4px 8px}#bsres tr{cursor:pointer}#cmp{max-height:42%;overflow:auto;border-top:2px solid var(--bd);padding:4px 8px}.g{border:1px solid var(--bd);border-radius:4px;padding:5px;margin:6px 0}.g input[type=file]{width:100%;margin-top:4px}.tag{background:#fff;color:#111;padding:4px 8px;border-radius:4px;box-shadow:0 1px 4px #0006;font-weight:600}#table{height:45%;overflow:auto;border-top:2px solid var(--bd)}#table th{position:sticky;top:0;background:var(--bg)}.m{margin-left:8px}.m span{cursor:pointer}.m.on span{color:#f26522;font-weight:700}label{display:block;margin:8px 0 2px;font-weight:600}table{border-collapse:collapse;width:100%}td,th{border:1px solid var(--bd);padding:2px 5px;text-align:right}
 #side{width:320px;display:flex;flex-direction:column;border-right:1px solid var(--bd);min-height:0}
-.p{padding:6px 10px}.tabs button{width:33.3%;padding:7px;border:0;border-bottom:2px solid var(--bd);background:none;color:inherit;font-weight:600;cursor:pointer}
+.p{padding:6px 10px}.tabs button{width:25%;padding:7px;border:0;border-bottom:2px solid var(--bd);background:none;color:inherit;font-weight:600;cursor:pointer}
 .tabs .on{border-color:#f26522}.tab{flex:1;overflow:auto;padding:0 10px}details{margin-left:4px}summary{cursor:pointer}
 .c{margin-left:20px;cursor:pointer}.c:hover{color:#f26522}.lb{background:none;border:0;box-shadow:none;color:#0000d0;font:11px system-ui;text-shadow:0 0 2px #fff}.lb:before{display:none}
 #q{width:100%;box-sizing:border-box}
 </style></head><body>
 <div id="side">
-<div class="tabs"><button id="bc" class="on">Cells</button><button id="bd">Dataset</button><button id="bt">Tạo cellfile</button></div>
+<div class="tabs"><button id="bc" class="on">Cells</button><button id="bd">Dataset</button><button id="bt">Tạo cellfile</button><button id="bs">Điểm đen</button></div>
 <div id="tc" class="tab">
 <label>Nhập cell file (Excel/CSV/TEMS XML)</label><input id="cell" type="file" accept=".xlsx,.xls,.csv,.xml">
 <p><button id="send">Send to Map View</button> <button id="clr">Remove all cell sites</button><br>
@@ -41,9 +41,19 @@ body{display:flex}i{display:inline-block;width:11px;height:11px;margin-right:5px
 <label>2. Kiểm tra cột (tự dò, sửa được)</label><div id="mkmap">Chưa chọn file</div>
 <label style="font-weight:400"><input type="checkbox" id="mkvba"> Giữ đúng như code VBA cũ (HEIGHT lấy TotalTilt, không lấy Cell Name khi thiếu Mã Cell)</label>
 <p><button id="mkxml">3. Xuất TEMS XML</button> <button id="mkmapbtn">Nạp vào tab Cells</button></p><div id="mkinfo"></div></div>
+<div id="ts" class="tab" hidden>
+<label>1. File danh sách điểm đen</label><input id="bsf" type="file" accept=".xlsx,.xls,.xlsm,.csv">
+<label>2. Lọc</label>Quý theo <select id="bsby"><option value="n">Tên điểm đen (2602 = tháng 02/2026)</option><option value="w">Tuần chạy Mentor</option></select><br>
+Quý <select id="bsq"></select> Năm <select id="bsy"></select> Tỉnh <select id="bsp"></select><br>Tháng (theo tên) <select id="bsmo"></select><br>Tuần <select id="bsw"></select> Loại <select id="bst"></select><br>
+<label style="font-weight:400"><input type="checkbox" id="bsop" checked> Chỉ điểm còn tồn (chưa xóa / loại bỏ)</label>
+<label>3. Điều kiện</label>Ngưỡng RSRP ≥ <input id="bsr" type="number" value="-110" style="width:60px"> dBm<br>Ngưỡng SINR ≥ <input id="bss" type="number" value="3" style="width:60px"> dB<br>
+Số điểm mẫu <input id="bsn" type="number" value="20" min="1" style="width:60px"><br>Khoảng cách (độ) <input id="bsd" type="number" value="0.001" step="0.0001" style="width:75px"> <span id="bsm"></span><br>
+Cách lấy mẫu <select id="bsk"><option value="near">Gần điểm đen nhất</option><option value="first">Đầu tiên theo log (giống VBA)</option></select>
+<p><button id="bsshow">Đưa điểm đen lên map</button> <button id="bsrun">Tính toán</button></p>
+<p><button id="bsxls">Xuất Excel kết quả</button> <button id="bsai">Tạo dữ liệu cho AI</button> <button id="bsclr">Xóa cờ</button></p><div id="bsinfo"></div></div>
 <div class="p" id="st"></div>
 <details class="p"><summary>Dùng bản đồ Google (cần API key)</summary><input id="gkey" type="password" placeholder="Google Maps API key"> <button id="gbtn">Bật</button></details>
-</div><div id="right"><div id="maps"><div id="map"></div><div id="map2" hidden></div></div><div id="cmp" hidden></div><div id="table" hidden></div></div>
+</div><div id="right"><div id="maps"><div id="map"></div><div id="map2" hidden></div></div><div id="cmp" hidden></div><div id="bsres" hidden></div><div id="table" hidden></div></div>
 <script>
 // ===== PARSER =====
 function varint(b,p){let r=0,m=1,c;do{c=b[p.i++];r+=(c&127)*m;m*=128}while(c&128);return r}
@@ -96,12 +106,12 @@ function parseCells(js){
  const pick=(o,list)=>{const ks=Object.keys(o);for(const re of list){const k=ks.find(k=>re.test(k.trim()));if(k!==undefined)return o[k]}};
  return js.map(o=>({name:pick(o,[/^cell ?name$/i,/^mã cell$/i,/cell|tên|site/i])??'',lat:num(pick(o,[/^lat/i])),lon:num(pick(o,[/^(lon|lng)/i])),
   az:num(pick(o,[/^azi/i,/^dir/i])),pci:num(pick(o,[/^pci$/i,/physical/i])),earfcn:num(pick(o,[/^earfcn/i]))||0,
-  enb:num(pick(o,[/^e?nodeb ?id$/i])),ci:num(pick(o,[/^ci$/i,/^cell ?id$/i])),site:pick(o,[/^site ?name$/i,/^mã trạm$/i,/^site/i])??'',band:pick(o,[/^băng tần$/i,/^band$/i])??''})).filter(c=>isFinite(c.lat)&&isFinite(c.lon))}
+  enb:num(pick(o,[/^e?nodeb ?id$/i])),ci:num(pick(o,[/^ci$/i,/^cell ?id$/i])),site:pick(o,[/^site ?name$/i,/^mã trạm$/i,/^site/i])??'',h:num(pick(o,[/^antennahigh$/i,/^độ cao/i,/^height$/i])),tilt:num(pick(o,[/^total ?tilt$/i])),band:pick(o,[/^băng tần$/i,/^band$/i])??''})).filter(c=>isFinite(c.lat)&&isFinite(c.lon))}
 function stats(v){const n=v.length,s=[...v].sort((a,b)=>a-b),mean=v.reduce((a,b)=>a+b,0)/n,va=v.reduce((a,b)=>a+(b-mean)**2,0)/n;
  return{count:n,lavg:10*Math.log10(v.reduce((a,b)=>a+10**(b/10),0)/n),mean,min:s[0],max:s[n-1],std:Math.sqrt(va),var:va,p5:s[Math.floor((n-1)*.05)],p90:s[Math.floor((n-1)*.9)]}}
 function parseXmlCells(xml){const get=(b,t)=>{const m=b.match(new RegExp('<'+t+'(?: [^>]*)?>([^<]*)</'+t+'>'));return m?m[1].trim():''};
  return xml.split('<LTE_CELL>').slice(1).map(b=>{const name=get(b,'CELLNAME');return{'Cell Name':name,'Site Name':name.replace(/\d{2}(?=-[A-Z]+$)/,''),Latitude:get(b,'LATITUDE'),Longitude:get(b,'LONGITUDE'),
-  Azimuth:get(b,'DIRECTION'),Pci:get(b,'PHYSICAL_LAYER_CELL_ID'),EARFCN:get(b,'EARFCN_DL'),'ENODEB ID':get(b,'ENODEB_ID')||get(b,'ENODEBID'),Ci:get(b,'LOCALCELLID')}})}
+  Azimuth:get(b,'DIRECTION'),Pci:get(b,'PHYSICAL_LAYER_CELL_ID'),EARFCN:get(b,'EARFCN_DL'),AntennaHigh:get(b,'HEIGHT'),'ENODEB ID':get(b,'ENODEB_ID')||get(b,'ENODEBID'),Ci:get(b,'LOCALCELLID')}})}
 const FIELDS=[['name','Tên cell'],['lat','Latitude'],['lon','Longitude'],['pci','PCI'],['azi','Azimuth'],['height','Độ cao anten'],['earfcn','EARFCN (nếu có)'],['dl','Tần số DL MHz'],['enb','eNodeB ID'],['ci','Cell ID'],['site','Tên trạm'],['band','Băng tần']];
 const AUTO={name:['tên trên hệ thống','mã cell','cellname','cell name'],lat:['latitude','lat','vĩ độ'],lon:['longitude','longtitude','lon','kinh độ'],pci:['pci','phycellid'],
  azi:['total azimuth','azimuth','mechanical azimuth','azimuth_temp','góc','direction'],height:['độ cao antena','antennahigh','độ cao anten','height','độ cao'],
@@ -133,6 +143,27 @@ function temsXml(cells){const L=['<?xml version="1.0" encoding="UTF-8"?>','<TEMS
   '        <ANTENNA>',`          <DIRECTION>${c.az}</DIRECTION>`,'          <BEAM_WIDTH>60</BEAM_WIDTH>','          <GAIN>17</GAIN>',`          <HEIGHT>${c.height}</HEIGHT>`,
   '          <ELECTRICAL_TILT>2</ELECTRICAL_TILT>','          <MECHANICAL_TILT>0</MECHANICAL_TILT>','          <TYPE>Macro</TYPE>','        </ANTENNA>','      </LTE_CELL>');
  L.push('    </CELL_LIST>','  </LTE>','</TEMS_CELL_EXPORT>');return L.join('\r\n')+'\r\n'}
+const median=v=>{if(!v.length)return null;const s=[...v].sort((a,b)=>a-b),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+function parseBlackSpots(a){const n=v=>String(v??'').normalize('NFC').trim().toLowerCase(),hi=a.findIndex(r=>r.some(c=>n(c)==='tên điểm đen'));
+ if(hi<0)throw Error('Không tìm thấy cột "Tên điểm đen"');const H=a[hi].map(n),ci=H.indexOf('tên điểm đen'),cp=H.indexOf('tỉnh'),cw=H.findIndex(x=>x.startsWith('tuần'));
+ const col=re=>{for(let i=hi;i<hi+4&&i<a.length;i++){const j=a[i].findIndex(x=>re.test(n(x)));if(j>=0)return j}return-1};
+ const cl=col(/^loại$/),cn=col(/^năm phát sinh/),cx=col(/^tuần xóa điểm đen/),cr=col(/^tuần loại bỏ/),filled=v=>{const t=String(v??'').trim();return t!==''&&!t.startsWith('#')};
+ let lat=[],lon=[],start=hi+1;for(let i=hi;i<Math.min(a.length,hi+5);i++){const r=a[i].map(n),l=r.flatMap((x,j)=>x==='lat'?[j]:[]);if(l.length){lat=l;lon=r.flatMap((x,j)=>x==='long'||x==='lon'?[j]:[]);start=i+1;break}}
+ if(!lat.length||!lon.length)throw Error('Không tìm thấy cột Lat/Long');
+ const num=v=>parseFloat(String(v??'').trim().replace(',','.')),out=[],bad=[];
+ for(const r of a.slice(start)){const name=String(r[ci]??'').trim();if(!name)continue;let la,lo,fix=false;
+  for(let k=Math.min(lat.length,lon.length)-1;k>=0;k--){la=num(r[lat[k]]);lo=num(r[lon[k]]);if(isFinite(la)&&isFinite(lo)){fix=k>0;break}}
+  if(!(Math.abs(la)<=90&&Math.abs(lo)<=180)){bad.push(name);continue}
+  const raw=String(r[cw]??'').trim(),full=raw.match(/^(20\d\d)\D+(\d{1,2})$/),only=raw.match(/^\d{1,2}$/),c=name.match(/_(\d\d)(0[1-9]|1[0-2])_/),ny0=parseInt(r[cn]);
+  const week=full?+full[2]:only?+raw:null,wy=full?+full[1]:only&&ny0>2000?ny0:null;
+  out.push({name,prov:String(r[cp]??'').trim().toUpperCase(),lat:la,lon:lo,fix,wy,wq:week?Math.min(4,Math.floor((week-1)/13)+1):null,week,ny:c?2000+ +c[1]:null,nm:c?+c[2]:null,nq:c?Math.ceil(+c[2]/3):null,
+   type:String(r[cl]??'').trim().toUpperCase(),gone:filled(r[cx])||filled(r[cr])})}
+ return{spots:out,bad}}
+// Giống VBA: khoảng cách tính theo độ; trạng thái theo trung vị
+function evalSpot(spot,rows,cfg){const near=[];rows.forEach((r,i)=>{const d=Math.hypot(r.lat-spot.lat,r.lon-spot.lon);if(d<cfg.dist)near.push({r,i,m:Math.hypot(r.lat-spot.lat,(r.lon-spot.lon)*Math.cos(spot.lat*Math.PI/180))*111195})});
+ if(cfg.pick==='near')near.sort((a,b)=>a.m-b.m);const take=near.slice(0,cfg.n),v=k=>take.map(x=>x.r[k]).filter(x=>x!==null&&x!==undefined);
+ const rsrp=median(v('rsrp')),sinr=median(v('sinr'));
+ return{total:near.length,take,rsrp,sinr,status:rsrp===null||sinr===null?'Chưa đo':rsrp>=cfg.rsrp&&sinr>=cfg.sinr?'OK':'N-OK'}}
 // ===== END PARSER =====
 if(typeof document!=='undefined'){
 const map=L.map('map',{preferCanvas:true}).setView([16.46,107.6],11);
@@ -157,7 +188,7 @@ function offAz(c,r){if(!isFinite(c.az))return 0;const b=Math.atan2((r.lon-c.lon)
 function byPci(r,pci){let c,best=1e9,bd;for(const x of cells)if(x.pci===pci&&!/^NB-/i.test(x.name)&&(!x.earfcn||!r.earfcn||x.earfcn===r.earfcn)){const d=dist(r,x);if(d>10)continue;const sc=d*(offAz(x,r)>90?3:1);if(sc<best){best=sc;c=x;bd=d}}return c&&{c,d:bd,how:'đoán theo PCI'}}
 function serving(r){const c=exact(r);return c?{c,d:dist(r,c),how:'eNodeB + CI'}:byPci(r,r.pci)}
 // ----- tabs -----
-const TABS=[['bc','tc'],['bd','td'],['bt','tt']];for(const [b,t] of TABS)$(b).onclick=()=>{for(const [x,y] of TABS){$(x).classList.toggle('on',x===b);$(y).hidden=y!==t}};
+const TABS=[['bc','tc'],['bd','td'],['bt','tt'],['bs','ts']];for(const [b,t] of TABS)$(b).onclick=()=>{for(const [x,y] of TABS){$(x).classList.toggle('on',x===b);$(y).hidden=y!==t}};
 // ----- cells -----
 const info=c=>`<b>${esc(c.name)}</b><br>Site: ${esc(c.site)}<br>eNodeB ${c.enb} – CI ${c.ci}<br>${esc(c.band)} – PCI ${c.pci}<br>Azimuth ${isFinite(c.az)?c.az:'—'}`;
 function radius(c){const mpp=156543*Math.cos(c.lat*Math.PI/180)/2**map.getZoom();
@@ -376,8 +407,86 @@ $('mkxml').onclick=()=>{const r=made();if(!r)return;const d=new Date(),z=n=>Stri
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([temsXml(r.cells)],{type:'application/xml'}));
  a.download=`CELL_4G${z(d.getDate())}${z(d.getMonth()+1)}${d.getFullYear()}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}_TEMS_Final.xml`;a.click()};
 $('mkmapbtn').onclick=()=>{const r=made();if(!r)return;
- cells=parseCells(r.cells.map(c=>({'Cell Name':c.name,'Site Name':c.site||c.name,Latitude:c.lat,Longitude:c.lon,Azimuth:c.az,Pci:c.pci,EARFCN:c.earfcn,'ENODEB ID':c.enb,Ci:c.ci,'Băng tần':c.band})))
+ cells=parseCells(r.cells.map(c=>({'Cell Name':c.name,'Site Name':c.site||c.name,Latitude:c.lat,Longitude:c.lon,Azimuth:c.az,Pci:c.pci,EARFCN:c.earfcn,'ENODEB ID':c.enb,Ci:c.ci,AntennaHigh:c.height,'Băng tần':c.band})))
   .sort((a,b)=>String(a.name).localeCompare(String(b.name)));
  own.clear();group.clear();focus=null;tree();palette();$('bc').click();send(cells.slice());if(onMap)draw()};
+// ----- điểm đen -----
+let spots=[],results=[],flags=null,flags2=null,marks=null;
+const cfg=()=>({rsrp:+$('bsr').value,sinr:+$('bss').value,n:Math.max(1,+$('bsn').value||1),dist:+$('bsd').value,pick:$('bsk').value});
+const mtxt=()=>{$('bsm').textContent='≈ '+Math.round(+$('bsd').value*111195)+' m'};$('bsd').oninput=mtxt;mtxt();
+const yq=s=>$('bsby').value==='w'?[s.wy,s.wq]:[s.ny,s.nq];
+function options(){const set=(id,list,label)=>{const old=$(id).value;$(id).innerHTML='<option value="">Tất cả</option>'+list.map(v=>`<option value="${esc(v)}">${label?label+v:esc(v)}</option>`).join('');if([...$(id).options].some(o=>o.value===old))$(id).value=old};
+ const u=f=>[...new Set(spots.map(f).filter(x=>x))].sort();set('bsq',[1,2,3,4],'Q');set('bsy',u(s=>yq(s)[0]));set('bsp',u(s=>s.prov));set('bsmo',[...new Set(spots.map(s=>s.nm).filter(x=>x))].sort((a,b)=>a-b),'T');set('bsw',[...new Set(spots.map(s=>s.week).filter(x=>x))].sort((a,b)=>a-b),'W');set('bst',u(s=>s.type))}
+const chosen=()=>spots.filter(s=>{const [y,q]=yq(s);return(!$('bsq').value||q===+$('bsq').value)&&(!$('bsy').value||y===+$('bsy').value)&&(!$('bsp').value||s.prov===$('bsp').value)&&(!$('bsmo').value||s.nm===+$('bsmo').value)&&(!$('bsw').value||s.week===+$('bsw').value)&&(!$('bst').value||s.type===$('bst').value)&&(!$('bsop').checked||!s.gone)});
+$('bsf').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+ try{const wb=XLSX.read(await f.arrayBuffer());let r,err;for(const n of wb.SheetNames){try{r=parseBlackSpots(XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:''}));break}catch(x){err=x}}
+  if(!r)throw err;spots=r.spots;results=[];options();if([...$('bst').options].some(o=>o.value==='4G'))$('bst').value='4G';$('bsinfo').textContent='Đã đọc '+spots.length+' điểm đen'+(r.bad.length?'. Thiếu / lỗi tọa độ: '+r.bad.length+' ('+r.bad.slice(0,3).join(', ')+'…)':'')+'. Khớp bộ lọc: '+chosen().length}
+ catch(x){$('bsinfo').textContent='Lỗi: '+x.message}};
+$('bsby').onchange=()=>{options();count()};
+const count=()=>{$('bsinfo').textContent='Khớp bộ lọc: '+chosen().length+' điểm đen'};
+for(const id of ['bsmo','bsq','bsy','bsp','bsw','bst','bsop'])$(id).onchange=count;
+const FC={OK:'#0a9a2a','N-OK':'#e01b1b','Chưa đo':'#f0a000'};
+const flagIcon=(sp,st)=>L.divIcon({className:'flag',iconSize:[0,0],iconAnchor:[2,22],html:`<svg width="18" height="22"><path d="M2 0v22" stroke="#222" stroke-width="2"/><path d="M3 1h14l-4 5 4 5H3z" fill="${FC[st]}" stroke="#222"/></svg> ${esc(sp.name)}`});
+function popSpot(x){const d=x.all,row=(n,e)=>e?`<br>${n}: <b style="color:${FC[e.status]}">${e.status}</b> · RSRP ${fx(e.rsrp)} · SINR ${fx(e.sinr)} · ${e.take.length}/${e.total} mẫu`:'';
+ return`<b>${esc(x.s.name)}</b> (${esc(x.s.prov)})<br>${x.s.lat}, ${x.s.lon}`+(d?(x.t&&x.a?row('Trước',x.t)+row('Sau',x.a):row('Kết quả',d))+(x.info?`<br>Serving chính: ${esc(x.info.name||'không ghép được')}`:'')+`<br><i>${esc(x.advice.join(' · '))}</i>`:'')}
+const fx=v=>v===null||v===undefined?'—':+v.toFixed(1);
+function drawFlags(){flags?.clearLayers();flags2?.clearLayers();if(!results.length)return;
+ flags=flags||L.layerGroup().addTo(map);if(map2&&!flags2)flags2=L.layerGroup().addTo(map2);
+ for(const x of results){const put=(layer,e)=>L.marker([x.s.lat,x.s.lon],{icon:flagIcon(x.s,e?e.status:'Chưa đo')}).bindPopup(popSpot(x),{maxWidth:340}).on('click',()=>mark(x)).addTo(layer);
+  put(flags,cmpOn?x.t:x.all);if(cmpOn&&flags2)put(flags2,x.a)}}
+function mark(x){marks=marks||L.layerGroup().addTo(map);marks.clearLayers();if(!x.all)return;
+ L.circle([x.s.lat,x.s.lon],{radius:cfg().dist*111195,color:'#7000c0',weight:1,fill:false,interactive:false}).addTo(marks);
+ for(const q of x.all.take)L.circleMarker([q.r.lat,q.r.lon],{radius:7,color:'#ffe000',weight:3,fill:false,interactive:false}).addTo(marks)}
+function analyse(sp,e){const S=new Map(),nb=new Map();let strongNb=0,mod3=0;
+ for(const {r} of e.take){const s=serving(r);if(s)S.set(s.c,(S.get(s.c)||0)+1);const close=(r.nbl||[]).filter(([p,v])=>v>=r.rsrp-6&&p!==r.pci);
+  if(close.length>=3)strongNb++;if(close.some(([p])=>p%3===r.pci%3))mod3++;for(const [p,v] of r.nbl||[]){if(!nb.has(p))nb.set(p,[]);nb.get(p).push(v)}}
+ const top=[...S].sort((a,b)=>b[1]-a[1])[0]?.[0],n=e.take.length||1;
+ const facing=cells.filter(c=>!/^NB-/i.test(c.name)).map(c=>({c,d:dist(sp,c),o:offAz(c,sp)})).filter(x=>x.o<=60).sort((a,b)=>a.d-b.d)[0];
+ return{name:top?.name,dist:top?+dist(sp,top).toFixed(2):null,off:top?Math.round(offAz(top,sp)):null,height:top&&isFinite(top.h)?top.h:null,tilt:top&&isFinite(top.tilt)?top.tilt:null,azimuth:top&&isFinite(top.az)?top.az:null,
+  band:top?.band,pctPilot:Math.round(strongNb*100/n),pctMod3:Math.round(mod3*100/n),nearestFacing:facing?{name:facing.c.name,dist:+facing.d.toFixed(2)}:null,
+  neighbors:[...nb].map(([pci,v])=>({pci,rsrp:+median(v).toFixed(1),count:v.length})).sort((a,b)=>b.rsrp-a.rsrp).slice(0,5)}}
+function advise(e,i,c){const a=[];if(e.status==='Chưa đo')return['Chưa đủ mẫu: đo lại sát điểm đen hoặc tăng khoảng cách'];if(e.status==='OK')return['Đạt chỉ tiêu'];
+ if(!cells.length)return['Nhập cell file để có gợi ý xử lý'];
+ if(e.rsrp<c.rsrp){if(!i.nearestFacing||i.nearestFacing.dist>2)a.push('Không có sector hướng về trong 2 km: xem xét bổ sung trạm/repeater');
+  else if(i.off>60)a.push(`Điểm đen lệch azimuth ${i.off}° của cell phục vụ: xem xét chỉnh azimuth hoặc kiểm tra ${i.nearestFacing.name}`);
+  else a.push('Sóng yếu dù đúng hướng: kiểm tra tilt, công suất, cảnh báo phần cứng và vật cản')}
+ if(e.sinr<c.sinr){if(i.pctPilot>=30)a.push('Nhiều cell mạnh ngang nhau (pilot pollution): xác định cell chủ đạo, tăng downtilt/giảm công suất cell chồng lấn');
+  if(i.pctMod3>=30)a.push('Trùng PCI mod 3 với neighbor mạnh: xem xét đổi PCI');
+  if(i.pctPilot<30&&i.pctMod3<30)a.push(e.rsrp<c.rsrp?'SINR thấp chủ yếu theo sóng yếu: xử lý vùng phủ trước':'Kiểm tra nhiễu ngoài và tải cell')}
+ return a}
+function compute(){if(chosen().length>300){results=[];$('bsinfo').textContent=chosen().length+' điểm khớp: hãy lọc thêm (tối đa 300)';return false}const c=cfg(),all=active(),t=all.filter(r=>grp.get(r.file)==='t'),a=all.filter(r=>grp.get(r.file)==='s');
+ results=chosen().map(s=>{const x={s,all:null,t:null,a:null,advice:[]};if(!all.length)return x;
+  if(t.length&&a.length){x.t=evalSpot(s,t,c);x.a=evalSpot(s,a,c);x.all=x.a}else{x.all=evalSpot(s,all,c)}
+  x.info=analyse(s,x.all);x.advice=advise(x.all,x.info,c);return x})}
+function show(fit){if(!results.length){$('bsinfo').textContent=spots.length?'Không có điểm đen khớp bộ lọc':'Hãy chọn file điểm đen';$('bsres').hidden=true;drawFlags();return}
+ drawFlags();if(fit)map.fitBounds(results.map(x=>[x.s.lat,x.s.lon]),{maxZoom:16})}
+function table2(){const two=results.some(x=>x.t&&x.a),cell=e=>e?`<td>${e.take.length}</td><td>${fx(e.rsrp)}</td><td>${fx(e.sinr)}</td><td style="background:${FC[e.status]};color:#fff">${e.status}</td>`:'<td></td><td></td><td></td><td></td>';
+ const h='<th>Mẫu</th><th>RSRP</th><th>SINR</th><th>KQ</th>';$('bsres').hidden=false;
+ $('bsres').innerHTML=`<b>${results.length} điểm đen</b>`+(two?` · Đạt trước: ${results.filter(x=>x.t?.status==='OK').length} · Đạt sau: ${results.filter(x=>x.a?.status==='OK').length}`:` · OK ${results.filter(x=>x.all?.status==='OK').length} · N-OK ${results.filter(x=>x.all?.status==='N-OK').length} · Chưa đo ${results.filter(x=>x.all?.status==='Chưa đo').length}`)
+  +'<table><tr><th>Tên điểm đen</th>'+(two?'<th colspan="4">TRƯỚC</th><th colspan="4">SAU</th>':h)+'<th>Serving chính</th><th>Gợi ý</th></tr>'+(two?'<tr><th></th>'+h+h+'<th></th><th></th></tr>':'')
+  +results.map((x,i)=>`<tr data-i="${i}"><td style="text-align:left">${esc(x.s.name)}</td>`+(two?cell(x.t)+cell(x.a):cell(x.all))+`<td>${esc(x.info?.name||'')}</td><td style="text-align:left">${esc(x.advice.join(' · '))}</td></tr>`).join('')+'</table>'}
+$('bsres').onclick=e=>{const tr=e.target.closest('tr[data-i]');if(!tr)return;const x=results[tr.dataset.i];map.setView([x.s.lat,x.s.lon],17);mark(x);L.popup({maxWidth:340}).setLatLng([x.s.lat,x.s.lon]).setContent(popSpot(x)).openOn(map)};
+$('bsshow').onclick=()=>{if(compute()!==false)show(true)};
+$('bsrun').onclick=()=>{if(!active().length){$('bsinfo').textContent='Hãy nhập log ở tab Dataset trước';return}if(compute()===false)return;show(true);if(results.length){table2();map.invalidateSize();$('bsinfo').textContent='Đã tính '+results.length+' điểm'}};
+$('bsclr').onclick=()=>{results=[];flags?.clearLayers();flags2?.clearLayers();marks?.clearLayers();$('bsres').hidden=true;map.invalidateSize()};
+$('cmpon').addEventListener('change',drawFlags);
+$('bsxls').onclick=()=>{if(!results.some(x=>x.all)){$('bsinfo').textContent='Bấm "Tính toán" trước';return}const c=cfg(),two=results.some(x=>x.t&&x.a);
+ const part=e=>e?[e.total,e.take.length,fx(e.rsrp),fx(e.sinr),e.status]:['','','','',''],hd=p=>['Mẫu trong vùng','Số mẫu lấy','RSRP median','SINR median','Kết quả'].map(x=>x+p);
+ const sum=[['Tên điểm đen','Tỉnh','Lat','Long',...(two?[...hd(' TRƯỚC'),...hd(' SAU')]:hd('')),'Serving chính','Khoảng cách km','Lệch azimuth','Gợi ý'],
+  ...results.map(x=>[x.s.name,x.s.prov,x.s.lat,x.s.lon,...(two?[...part(x.t),...part(x.a)]:part(x.all)),x.info?.name||'',x.info?.dist??'',x.info?.off??'',x.advice.join('; ')])];
+ const pts_=[['Tên điểm đen','Đợt','STT','Lat','Long','RSRP','SINR','Cách điểm đen (m)','Giờ UTC','File log']];
+ for(const x of results)for(const [g,e] of two?[['Trước',x.t],['Sau',x.a]]:[['',x.all]])e?.take.forEach((q,i)=>pts_.push([x.s.name,g,i+1,q.r.lat,q.r.lon,q.r.rsrp,q.r.sinr,Math.round(q.m),utc(q.r.t).date+' '+utc(q.r.t).time,q.r.file]));
+ const wb=XLSX.utils.book_new(),ws=(n,a)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(a),n);ws('Ket qua diem den',sum);ws('Diem mau',pts_);
+ ws('Dieu kien',[['Ngưỡng RSRP',c.rsrp],['Ngưỡng SINR',c.sinr],['Số mẫu',c.n],['Khoảng cách (độ)',c.dist],['Cách lấy',c.pick==='near'?'Gần nhất':'Đầu tiên theo log']]);XLSX.writeFile(wb,'Ket_qua_diem_den.xlsx')};
+$('bsai').onclick=()=>{if(!results.some(x=>x.all)){$('bsinfo').textContent='Bấm "Tính toán" trước';return}const c=cfg();
+ const one=e=>e&&{ketQua:e.status,rsrpMedian:e.rsrp,sinrMedian:e.sinr,soMau:e.take.length};
+ const data=results.map(x=>({ten:x.s.name,tinh:x.s.prov,...(x.t&&x.a?{truoc:one(x.t),sau:one(x.a)}:{ketQua:one(x.all)}),cellPhucVu:x.info&&{ten:x.info.name,khoangCachKm:x.info.dist,lechAzimuthDo:x.info.off,azimuth:x.info.azimuth,totalTilt:x.info.tilt,doCaoM:x.info.height,bang:x.info.band},
+  sectorHuongVeGanNhat:x.info?.nearestFacing,phanTramMauNhieuCellNgangNhau:x.info?.pctPilot,phanTramMauTrungPciMod3:x.info?.pctMod3,neighbor:x.info?.neighbors}));
+ const text=`Bạn là kỹ sư tối ưu vô tuyến 4G LTE. Mục tiêu mỗi điểm đen: RSRP trung vị ≥ ${c.rsrp} dBm và SINR trung vị ≥ ${c.sinr} dB (log Idle đo drive test).
+Với từng điểm chưa đạt: nêu nguyên nhân có khả năng nhất kèm số liệu chứng minh, đề xuất hành động theo thứ tự ưu tiên (tilt, azimuth, công suất, PCI, neighbor, bổ sung trạm), mức thay đổi thử đầu tiên, rủi ro ảnh hưởng cell khác và cách đo kiểm lại.
+Chỉ dùng số liệu dưới đây; thiếu dữ liệu nào thì nói rõ, không suy đoán.
+DỮ LIỆU:
+${JSON.stringify(data,null,1)}`;
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));a.download='diem_den_cho_AI.txt';a.click()};
 }
 </script></body></html>
