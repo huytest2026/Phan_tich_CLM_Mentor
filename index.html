@@ -24,7 +24,7 @@ body{display:flex}i{display:inline-block;width:11px;height:11px;margin-right:5px
 <p><button id="send">Send to Map View</button> <button id="clr">Remove all cell sites</button><br>
 <label><input type="checkbox" id="names" checked> Hiện tên cell, azimuth khi zoom gần</label></p>
 <label>Tô màu sector theo</label><select id="cby"><option value="band">Băng tần</option><option value="az">Azimuth</option><option value="cell">Mỗi sector một màu</option><option value="pci">PCI</option></select>
-<div id="pal"></div><p><button id="reset">Trả màu mặc định</button></p><input id="q" placeholder="Tìm tên site / cell…"><div id="tree"></div></div>
+<div id="pal"></div><p><button id="reset">Trả màu mặc định</button></p><input id="q" placeholder="Tìm tên site / cell…"><p style="margin:6px 0"><button id="call">Chọn tất cả</button> <button id="cnone">Bỏ tất cả</button> <span id="ccnt"></span></p><div id="tree"></div></div>
 <div id="td" class="tab" hidden>
 <div class="g"><b>Log TRƯỚC xử lý</b><input id="trp" type="file" accept=".trp" multiple><div id="logs"></div></div>
 <div class="g"><b>Log SAU xử lý</b><input id="trp2" type="file" accept=".trp" multiple><div id="logs2"></div></div>
@@ -197,7 +197,7 @@ function radius(c){const mpp=156543*Math.cos(c.lat*Math.PI/180)/2**map.getZoom()
 function shape(c){const R=radius(c)/111320,k=Math.cos(c.lat*Math.PI/180),has=isFinite(c.az),p=has?[[c.lat,c.lon]]:[];
  for(let a=has?c.az-25:0;a<=(has?c.az+25:360);a+=has?10:30){const q=a*Math.PI/180;p.push([c.lat+R*Math.cos(q),c.lon+R*Math.sin(q)/k])}return p}
 function drawCells(){sec.clearLayers();for(const c of shown){const col=cellColor(c);
- c.layer=L.polygon(shape(c),{color:col,weight:c===focus?4:1.5,fillColor:col,fillOpacity:c===focus?.6:.15}).on('click',e=>{if(mode==='intel')intel(c);else L.popup().setLatLng(e.latlng).setContent(popCell(c)).openOn(map)}).addTo(sec)}cells2();top_();labels()}
+ c.layer=L.polygon(shape(c),{color:col,weight:c===focus?4:1.5,fillColor:col,fillOpacity:c===focus?.6:.15}).on('click',e=>{if(mode==='intel')intel(c);else L.popup().setLatLng(e.latlng).setContent(popCell(c)).openOn(map)}).addTo(sec)}cells2();top_();labels();ticks()}
 function top_(){line.eachLayer(l=>l.bringToFront());pts.eachLayer(l=>l.bringToFront())}
 function labels(){lab.clearLayers();if(!$('names').checked||map.getZoom()<14)return;const v=map.getBounds();let n=0;
  for(const c of shown){if(!v.contains([c.lat,c.lon]))continue;if(++n>300)break;
@@ -207,13 +207,23 @@ function labels(){lab.clearLayers();if(!$('names').checked||map.getZoom()<14)ret
 function send(list){shown=list;drawCells();if(list.length)map.fitBounds(list.map(c=>[c.lat,c.lon]));$('st').textContent='Đang hiện '+list.length+' cell trên map'}
 function tree(){const q=$('q').value.trim().toLowerCase(),sites=new Map();
  cells.forEach((c,i)=>{if(q&&!(c.name+' '+c.site).toLowerCase().includes(q))return;if(!sites.has(c.site))sites.set(c.site,[]);sites.get(c.site).push(i)});
- $('tree').innerHTML=cells.length?`<details open><summary><b>Sites (${sites.size}) – ${cells.length} cell</b></summary>`+[...sites].map(([n,l])=>
-  `<details data-s="${l.join(',')}"><summary>${esc(n)} (${l.length})</summary></details>`).join('')+'</details>':''}
+ $('tree').innerHTML=cells.length?`<details open><summary><b>Sites (${sites.size}) – ${[...sites.values()].reduce((a,l)=>a+l.length,0)}/${cells.length} cell</b></summary>`+[...sites].map(([n,l])=>
+  `<details data-s="${l.join(',')}"><summary><input type="checkbox" data-cs="${l.join(',')}"> ${esc(n)} (${l.length})</summary></details>`).join('')+'</details>':'';ticks()}
 $('tree').addEventListener('toggle',e=>{const d=e.target;if(!d.dataset.s||d.children.length>1||!d.open)return;
- const ids=d.dataset.s.split(',');d.insertAdjacentHTML('beforeend',`<div class="c" data-site="${ids}">➤ Send site to Map View</div>`+ids.map(i=>`<div class="c" data-i="${i}">${esc(cells[i].name)}</div>`).join(''))},true);
+ const ids=d.dataset.s.split(',');d.insertAdjacentHTML('beforeend',`<div class="c" data-site="${ids}">➤ Send site to Map View</div>`+ids.map(i=>`<div class="c" data-i="${i}"><input type="checkbox" data-ck="${i}"> ${esc(cells[i].name)}</div>`).join(''));ticks()},true);
 $('tree').onclick=e=>{const t=e.target.dataset;
  if(t.site){send(t.site.split(',').map(i=>cells[i]))}
  else if(t.i!==undefined){const c=cells[t.i];if(!shown.includes(c)){shown.push(c)}map.setView([c.lat,c.lon],16);drawCells();if(mode==='intel')intel(c);else L.popup().setLatLng([c.lat,c.lon]).setContent(popCell(c)).openOn(map)}};
+// đồng bộ ô tích với các cell đang hiện trên map
+function ticks(){const on=new Set(shown);
+ document.querySelectorAll('#tree input[data-ck]').forEach(b=>b.checked=on.has(cells[b.dataset.ck]));
+ document.querySelectorAll('#tree input[data-cs]').forEach(b=>{const l=b.dataset.cs.split(','),n=l.filter(i=>on.has(cells[i])).length;b.checked=n===l.length;b.indeterminate=n>0&&n<l.length});
+ $('ccnt').textContent=cells.length?'Đang chọn '+shown.length+'/'+cells.length:''}
+function pick(list,add){const on=new Set(shown);for(const c of list)add?on.add(c):on.delete(c);shown=[...on];if(!on.has(focus))focus=null;map.closePopup();refresh();$('st').textContent='Đang hiện '+shown.length+' cell trên map'}
+// cell khớp ô tìm kiếm (để trống = tất cả)
+const found=()=>{const q=$('q').value.trim().toLowerCase();return cells.filter(c=>!q||(c.name+' '+c.site).toLowerCase().includes(q))};
+$('tree').onchange=e=>{const d=e.target.dataset,ids=d.ck??d.cs;if(ids!==undefined)pick(ids.split(',').map(i=>cells[i]),e.target.checked)};
+$('call').onclick=()=>pick(found(),true);$('cnone').onclick=()=>pick(found(),false);
 $('q').oninput=tree;$('send').onclick=()=>cells.length?send(cells.slice()):$('st').textContent='Chưa nhập cell file';
 $('clr').onclick=()=>removeAll();$('names').onchange=labels;
 map.on('zoomend',drawCells);map.on('moveend',labels);
@@ -327,7 +337,7 @@ $('pal').onchange=e=>{group.set(e.target.dataset.g,e.target.value);refresh()};
 $('cby').onchange=()=>{palette();refresh()};
 $('reset').onclick=()=>{own.clear();group.clear();palette();refresh()};
 function refresh(){drawCells();if(onMap)draw();else line.clearLayers()}
-function removeAll(){shown=[];focus=null;sec.clearLayers();lab.clearLayers();line.clearLayers();map.closePopup();$('st').textContent='Đã gỡ toàn bộ cell khỏi map'}
+function removeAll(){shown=[];focus=null;sec.clearLayers();lab.clearLayers();line.clearLayers();map.closePopup();ticks();cells2();$('st').textContent='Đã gỡ toàn bộ cell khỏi map'}
 const seg=(r,c,col,w,dash)=>L.polyline([[r.lat,r.lon],[c.lat,c.lon]],{color:col,weight:w,opacity:.8,dashArray:dash,interactive:false}).addTo(line);
 function spider(r){line.clearLayers();const s=serving(r),out=[`<b>${utc(r.t).time} UTC</b> – RSRP ${r.rsrp}`];
  if(s){seg(r,s.c,'#0000e0',4);out.push(`Serving: ${esc(s.c.name)} (${s.d.toFixed(2)} km, ${s.how})`)}else out.push(`Serving PCI ${r.pci}: không tìm thấy trong cell file`);
