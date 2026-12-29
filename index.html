@@ -50,7 +50,8 @@ Quý <select id="bsq"></select> Năm <select id="bsy"></select> Tỉnh <select i
 Số điểm mẫu <input id="bsn" type="number" value="20" min="1" style="width:60px"><br>Khoảng cách (độ) <input id="bsd" type="number" value="0.001" step="0.0001" style="width:75px"> <span id="bsm"></span><br>
 Cách lấy mẫu <select id="bsk"><option value="near">Gần điểm đen nhất</option><option value="first">Đầu tiên theo log (giống VBA)</option></select>
 <p><button id="bsshow">Đưa điểm đen lên map</button> <button id="bsrun">Tính toán</button></p>
-<p><button id="bsxls">Xuất Excel kết quả</button> <button id="bsai">Tạo dữ liệu cho AI</button> <button id="bsclr">Xóa cờ</button></p><div id="bsinfo"></div></div>
+<p><button id="bsxls">Xuất Excel kết quả</button> <button id="bsai">Tạo dữ liệu cho AI</button> <button id="bsclr">Xóa cờ</button></p><div id="bsinfo"></div>
+<div id="bslistbox" hidden><p><button id="bsall">Chọn tất cả</button> <button id="bsnone">Bỏ tất cả</button> <span id="bscnt"></span></p><input id="bsfind" placeholder="Tìm tên điểm đen…" style="width:100%;box-sizing:border-box"><div id="bslist" style="max-height:260px;overflow:auto;border:1px solid var(--bd);margin:4px 0 8px;padding:2px 4px"></div></div></div>
 <div class="p" id="st"></div>
 <details class="p"><summary>Dùng bản đồ Google (cần API key)</summary><input id="gkey" type="password" placeholder="Google Maps API key"> <button id="gbtn">Bật</button></details>
 </div><div id="right"><div id="maps"><div id="map"></div><div id="map2" hidden></div></div><div id="cmp" hidden></div><div id="bsres" hidden></div><div id="table" hidden></div></div>
@@ -412,6 +413,20 @@ $('mkmapbtn').onclick=()=>{const r=made();if(!r)return;
  own.clear();group.clear();focus=null;tree();palette();$('bc').click();send(cells.slice());if(onMap)draw()};
 // ----- điểm đen -----
 let spots=[],results=[],flags=null,flags2=null,marks=null;
+const off=new Set(); // điểm đen đã bỏ tích
+const byName=(a,b)=>a.name.localeCompare(b.name,'vi',{numeric:true});
+const ticked=()=>chosen().filter(s=>!off.has(s));
+function listSpots(){const l=chosen().sort(byName),q=$('bsfind').value.trim().toLowerCase();$('bslistbox').hidden=!spots.length;
+ $('bscnt').textContent='Đang chọn '+ticked().length+'/'+l.length;
+ $('bslist').innerHTML=l.map(s=>({s,i:spots.indexOf(s)})).filter(x=>x.s.name.toLowerCase().includes(q)).map(({s,i})=>`<div style="display:flex;gap:6px;align-items:center;padding:1px 0"><input type="checkbox" data-i="${i}"${off.has(s)?'':' checked'}><span data-z="${i}" style="cursor:pointer" title="Bấm để phóng tới điểm">${esc(s.name)}</span></div>`).join('')}
+// vẽ lại cờ (và bảng kết quả nếu đang mở) theo các điểm đang tích
+function sync_spots(fit){const open=!$('bsres').hidden;marks?.clearLayers();map.closePopup();listSpots();
+ const ok=compute();if(ok===false){drawFlags();$('bsres').hidden=true}else{show(fit);if(results.length){if(open)table2();$('bsinfo').textContent='Đang hiện '+results.length+' điểm đen trên map'}}map.invalidateSize()}
+$('bslist').onchange=e=>{const s=spots[e.target.dataset.i];if(!s)return;e.target.checked?off.delete(s):off.add(s);const top=$('bslist').scrollTop;sync_spots();$('bslist').scrollTop=top};
+$('bslist').onclick=e=>{const s=spots[e.target.dataset.z];if(s)map.setView([s.lat,s.lon],17)};
+$('bsfind').oninput=listSpots;
+$('bsall').onclick=()=>{chosen().forEach(s=>off.delete(s));sync_spots()};
+$('bsnone').onclick=()=>{chosen().forEach(s=>off.add(s));sync_spots()};
 const cfg=()=>({rsrp:+$('bsr').value,sinr:+$('bss').value,n:Math.max(1,+$('bsn').value||1),dist:+$('bsd').value,pick:$('bsk').value});
 const mtxt=()=>{$('bsm').textContent='≈ '+Math.round(+$('bsd').value*111195)+' m'};$('bsd').oninput=mtxt;mtxt();
 const yq=s=>$('bsby').value==='w'?[s.wy,s.wq]:[s.ny,s.nq];
@@ -420,11 +435,10 @@ function options(){const set=(id,list,label)=>{const old=$(id).value;$(id).inner
 const chosen=()=>spots.filter(s=>{const [y,q]=yq(s);return(!$('bsq').value||q===+$('bsq').value)&&(!$('bsy').value||y===+$('bsy').value)&&(!$('bsp').value||s.prov===$('bsp').value)&&(!$('bsmo').value||s.nm===+$('bsmo').value)&&(!$('bsw').value||s.week===+$('bsw').value)&&(!$('bst').value||s.type===$('bst').value)&&(!$('bsop').checked||!s.gone)});
 $('bsf').onchange=async e=>{const f=e.target.files[0];if(!f)return;
  try{const wb=XLSX.read(await f.arrayBuffer());let r,err;for(const n of wb.SheetNames){try{r=parseBlackSpots(XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:''}));break}catch(x){err=x}}
-  if(!r)throw err;spots=r.spots;results=[];options();if([...$('bst').options].some(o=>o.value==='4G'))$('bst').value='4G';$('bsinfo').textContent='Đã đọc '+spots.length+' điểm đen'+(r.bad.length?'. Thiếu / lỗi tọa độ: '+r.bad.length+' ('+r.bad.slice(0,3).join(', ')+'…)':'')+'. Khớp bộ lọc: '+chosen().length}
+  if(!r)throw err;spots=r.spots;results=[];off.clear();$('bsfind').value='';options();if([...$('bst').options].some(o=>o.value==='4G'))$('bst').value='4G';$('bsinfo').textContent='Đã đọc '+spots.length+' điểm đen'+(r.bad.length?'. Thiếu / lỗi tọa độ: '+r.bad.length+' ('+r.bad.slice(0,3).join(', ')+'…)':'')+'. Khớp bộ lọc: '+chosen().length;const msg=$('bsinfo').textContent;sync_spots(true);$('bsinfo').textContent=msg+(ticked().length>300?'. Quá 300 điểm: hãy lọc thêm hoặc bỏ tích bớt':'')}
  catch(x){$('bsinfo').textContent='Lỗi: '+x.message}};
-$('bsby').onchange=()=>{options();count()};
-const count=()=>{$('bsinfo').textContent='Khớp bộ lọc: '+chosen().length+' điểm đen'};
-for(const id of ['bsmo','bsq','bsy','bsp','bsw','bst','bsop'])$(id).onchange=count;
+$('bsby').onchange=()=>{options();sync_spots()};
+for(const id of ['bsmo','bsq','bsy','bsp','bsw','bst','bsop'])$(id).onchange=()=>sync_spots();
 const FC={OK:'#0a9a2a','N-OK':'#e01b1b','Chưa đo':'#f0a000'};
 const flagIcon=(sp,st)=>L.divIcon({className:'flag',iconSize:[0,0],iconAnchor:[2,22],html:`<svg width="18" height="22"><path d="M2 0v22" stroke="#222" stroke-width="2"/><path d="M3 1h14l-4 5 4 5H3z" fill="${FC[st]}" stroke="#222"/></svg> ${esc(sp.name)}`});
 function popSpot(x){const d=x.all,row=(n,e)=>e?`<br>${n}: <b style="color:${FC[e.status]}">${e.status}</b> · RSRP ${fx(e.rsrp)} · SINR ${fx(e.sinr)} · ${e.take.length}/${e.total} mẫu`:'';
@@ -454,11 +468,11 @@ function advise(e,i,c){const a=[];if(e.status==='Chưa đo')return['Chưa đủ 
   if(i.pctMod3>=30)a.push('Trùng PCI mod 3 với neighbor mạnh: xem xét đổi PCI');
   if(i.pctPilot<30&&i.pctMod3<30)a.push(e.rsrp<c.rsrp?'SINR thấp chủ yếu theo sóng yếu: xử lý vùng phủ trước':'Kiểm tra nhiễu ngoài và tải cell')}
  return a}
-function compute(){if(chosen().length>300){results=[];$('bsinfo').textContent=chosen().length+' điểm khớp: hãy lọc thêm (tối đa 300)';return false}const c=cfg(),all=active(),t=all.filter(r=>grp.get(r.file)==='t'),a=all.filter(r=>grp.get(r.file)==='s');
- results=chosen().map(s=>{const x={s,all:null,t:null,a:null,advice:[]};if(!all.length)return x;
+function compute(){if(ticked().length>300){results=[];$('bsinfo').textContent=ticked().length+' điểm đang chọn: hãy lọc thêm hoặc bỏ tích bớt (tối đa 300)';return false}const c=cfg(),all=active(),t=all.filter(r=>grp.get(r.file)==='t'),a=all.filter(r=>grp.get(r.file)==='s');
+ results=ticked().sort(byName).map(s=>{const x={s,all:null,t:null,a:null,advice:[]};if(!all.length)return x;
   if(t.length&&a.length){x.t=evalSpot(s,t,c);x.a=evalSpot(s,a,c);x.all=x.a}else{x.all=evalSpot(s,all,c)}
   x.info=analyse(s,x.all);x.advice=advise(x.all,x.info,c);return x})}
-function show(fit){if(!results.length){$('bsinfo').textContent=spots.length?'Không có điểm đen khớp bộ lọc':'Hãy chọn file điểm đen';$('bsres').hidden=true;drawFlags();return}
+function show(fit){if(!results.length){$('bsinfo').textContent=spots.length?(chosen().length?'Chưa tích điểm đen nào':'Không có điểm đen khớp bộ lọc'):'Hãy chọn file điểm đen';$('bsres').hidden=true;drawFlags();return}
  drawFlags();if(fit)map.fitBounds(results.map(x=>[x.s.lat,x.s.lon]),{maxZoom:16})}
 function table2(){const two=results.some(x=>x.t&&x.a),cell=e=>e?`<td>${e.take.length}</td><td>${fx(e.rsrp)}</td><td>${fx(e.sinr)}</td><td style="background:${FC[e.status]};color:#fff">${e.status}</td>`:'<td></td><td></td><td></td><td></td>';
  const h='<th>Mẫu</th><th>RSRP</th><th>SINR</th><th>KQ</th>';$('bsres').hidden=false;
@@ -468,7 +482,7 @@ function table2(){const two=results.some(x=>x.t&&x.a),cell=e=>e?`<td>${e.take.le
 $('bsres').onclick=e=>{const tr=e.target.closest('tr[data-i]');if(!tr)return;const x=results[tr.dataset.i];map.setView([x.s.lat,x.s.lon],17);mark(x);L.popup({maxWidth:340}).setLatLng([x.s.lat,x.s.lon]).setContent(popSpot(x)).openOn(map)};
 $('bsshow').onclick=()=>{if(compute()!==false)show(true)};
 $('bsrun').onclick=()=>{if(!active().length){$('bsinfo').textContent='Hãy nhập log ở tab Dataset trước';return}if(compute()===false)return;show(true);if(results.length){table2();map.invalidateSize();$('bsinfo').textContent='Đã tính '+results.length+' điểm'}};
-$('bsclr').onclick=()=>{results=[];flags?.clearLayers();flags2?.clearLayers();marks?.clearLayers();$('bsres').hidden=true;map.invalidateSize()};
+$('bsclr').onclick=()=>{chosen().forEach(s=>off.add(s));listSpots();results=[];flags?.clearLayers();flags2?.clearLayers();marks?.clearLayers();$('bsres').hidden=true;map.invalidateSize()};
 $('cmpon').addEventListener('change',drawFlags);
 $('bsxls').onclick=()=>{if(!results.some(x=>x.all)){$('bsinfo').textContent='Bấm "Tính toán" trước';return}const c=cfg(),two=results.some(x=>x.t&&x.a);
  const part=e=>e?[e.total,e.take.length,fx(e.rsrp),fx(e.sinr),e.status]:['','','','',''],hd=p=>['Mẫu trong vùng','Số mẫu lấy','RSRP median','SINR median','Kết quả'].map(x=>x+p);
