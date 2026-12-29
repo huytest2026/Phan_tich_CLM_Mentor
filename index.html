@@ -169,7 +169,9 @@ function evalSpot(spot,rows,cfg){const near=[];rows.forEach((r,i)=>{const d=Math
 if(typeof document!=='undefined'){
 const map=L.map('map',{preferCanvas:true}).setView([16.46,107.6],11);
 const osm=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{attribution:'© Esri',maxNativeZoom:19,maxZoom:21}).addTo(map);
-const layers=L.control.layers({'Đường phố':osm,'Vệ tinh':L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{attribution:'© Esri',maxNativeZoom:19,maxZoom:21})},null,{collapsed:false}).addTo(map);
+const osmStd=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',maxNativeZoom:19,maxZoom:21,referrerPolicy:'strict-origin-when-cross-origin'});
+map.on('baselayerchange',e=>{if(e.layer===osmStd&&location.protocol==='file:')document.getElementById('st').textContent='OpenStreetMap không chạy khi mở file trực tiếp. Hãy mở tool qua http://localhost (web server).'});
+const layers=L.control.layers({'Đường phố':osm,'OpenStreetMap':osmStd,'Vệ tinh':L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{attribution:'© Esri',maxNativeZoom:19,maxZoom:21})},null,{collapsed:false}).addTo(map);
 const sec=L.layerGroup().addTo(map),line=L.layerGroup().addTo(map),pts=L.layerGroup().addTo(map),lab=L.layerGroup().addTo(map);
 // ----- thước đo khoảng cách -----
 const fmtD=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(2)+' km';
@@ -436,7 +438,7 @@ function sync(a,b){a.on('move',()=>{if(syncing||!cmpOn)return;syncing=true;b.set
 const tag=(m,text)=>{const c=L.control({position:'bottomleft'});c.onAdd=()=>{const d=L.DomUtil.create('div','tag');d.textContent=text;return d};return c.addTo(m)};
 function baseUrl(){let u;map.eachLayer(l=>{if(l instanceof L.TileLayer)u=l._url});return u}
 let tile2;
-function makeMap2(){map2=L.map('map2',{preferCanvas:true}).setView(map.getCenter(),map.getZoom());tile2=L.tileLayer(baseUrl(),{maxNativeZoom:19,maxZoom:21,attribution:'© Esri'}).addTo(map2);
+function makeMap2(){map2=L.map('map2',{preferCanvas:true}).setView(map.getCenter(),map.getZoom());tile2=L.tileLayer(baseUrl(),{referrerPolicy:'strict-origin-when-cross-origin',maxNativeZoom:19,maxZoom:21,attribution:'© Esri'}).addTo(map2);
  sec2=L.layerGroup().addTo(map2);line2=L.layerGroup().addTo(map2);pts2=L.layerGroup().addTo(map2);sync(map,map2);sync(map2,map);ruler(map2);map.on('baselayerchange',e=>tile2.setUrl(e.layer._url))}
 function cells2(){if(!sec2)return;sec2.clearLayers();if(!cmpOn)return;for(const c of shown){const col=cellColor(c);
  L.polygon(shape(c),{color:col,weight:c===focus?4:1.5,fillColor:col,fillOpacity:c===focus?.6:.15}).on('click',e=>{if(mode==='intel')intel(c);else L.popup().setLatLng(e.latlng).setContent(info(c)).openOn(map2)}).addTo(sec2)}pts2.eachLayer(l=>l.bringToFront())}
