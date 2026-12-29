@@ -30,7 +30,7 @@ body{display:flex}i{display:inline-block;width:11px;height:11px;margin-right:5px
 <div class="g"><b>Log SAU xử lý</b><input id="trp2" type="file" accept=".trp" multiple><div id="logs2"></div></div>
 <div class="g"><label style="margin:0"><input type="checkbox" id="cmpon"> <b>Bật so sánh Trước / Sau (bản v3)</b></label></div>
 <p><button id="sendlog">Send to Map View</button></p>
-<details open><summary><b>LTE Serving Cell Signal Quality</b></summary><div id="metrics"></div></details>
+<details open><summary><b>Thông số LTE</b></summary><input id="mfind" type="search" autocomplete="off" placeholder="Tìm thông số…" style="width:100%;box-sizing:border-box"><div id="metrics" style="max-height:260px;overflow:auto"></div></details>
 <label>Phân tích</label><select id="mode"><option value="">Thường</option><option value="spider">Spider Move (rê chuột vào điểm đo)</option>
 <option value="cover">Sector Coverage</option><option value="intel">Sector Coverage Intelligence (bấm vào sector)</option></select><div id="ana"></div>
 <p><button id="tbtn">Table View</button> <button id="xls">Xuất Excel</button></p>
@@ -74,7 +74,15 @@ function parseCdf(decl,data,gps,diag,bin=2){
  const ids=new Map(),td=new TextDecoder();
  records(decl,(s,e)=>{let name,id=0;fields(decl,s,e,(f,w,a,z)=>{if(f===1&&w===2)name=td.decode(decl.subarray(a,z));if(f===2&&w===0)id=a});
   if(name===undefined)return;const dim=name.match(/\[(\d+)\]/),x=WANT[name.replace(/\[\d+\]/,'[]')];if(name.startsWith('Radio.'))seen.add(name);
-  if(x)for(let k=0,n=dim?+dim[1]:1;k<n;k++)ids.set(id+k,[x[0],k])});
+  const other=!x&&name.match(/^Radio\.Lte\.(ServingCellTotal|ServingCell\[\d+\]|Neighbor\[\d+\])\.(.+)$/);
+  if(x){for(let k=0,n=dim?+dim[1]:1;k<n;k++)ids.set(id+k,[x[0],k]);return}
+  if(!other)return;
+  // mảng nhiều chiều được trải phẳng, chiều cuối chạy nhanh nhất
+  const dims=[...name.matchAll(/(\w+)\[(\d+)\]/g)].map(m=>[m[1],+m[2]]),size=dims.reduce((a,d)=>a*d[1],1),isNb=other[1][0]==='N',total=other[1]==='ServingCellTotal';
+  const base=(isNb?'y:':'x:')+(total?'Total.':'')+other[2].replace(/\[\d+\]/g,'');
+  for(let k=0;k<size;k++){let rest=k,at=[];for(let d=dims.length-1;d>=0;d--){at[d]=rest%dims[d][1];rest=Math.floor(rest/dims[d][1])}
+   const tag=dims.map(([n],d)=>n==='ServingCell'?(at[d]?'SCell '+at[d]:''):n==='Neighbor'?'':n+' '+(at[d]+1)).filter(Boolean).join(', ');
+   ids.set(id+k,[base+(tag?' ['+tag+']':''),isNb?at[0]:0])}});
  const dv=new DataView(data.buffer,data.byteOffset),secs=new Map(),last={};
  records(data,(s,e)=>{let t=0;fields(data,s,e,(f,w,a,z)=>{
    if(f===1&&w===2)fields(data,a,z,(g,_,v)=>{if(g===1)t=v});
@@ -83,10 +91,15 @@ function parseCdf(decl,data,gps,diag,bin=2){
    if(!key||val===undefined)return;const[n,k]=key;
    if((n==='rsrp'||n==='nrsrp')&&(val>=-20||val<-160))return;if(n==='rsrq'&&(val>=0||val<-40))return;
    if(n==='lat'||n==='lon'){last[n]=val;return}
-   if(k&&n[0]!=='n')return;
+   const extra=n[1]===':';
+   if(extra&&!Number.isFinite(val))return;
+   if(k&&n[0]!=='n'&&!extra&&n!=='pathloss')return;
    if(n==='pci'||n==='earfcn'||n==='eci')last[n]=val;
    const tb=Math.floor(t/bin)*bin;let r=secs.get(tb);if(!r)secs.set(tb,r={t:tb,a:{},nb:{}});
-   if(KPIS.includes(n)){(r.a[n]||(r.a[n]=[])).push(val);Object.assign(r,{lat:last.lat,lon:last.lon,pci:last.pci,earfcn:last.earfcn,eci:last.eci})}
+   if(n[0]==='x'&&extra){const m=r.x||(r.x={});(m[n]||(m[n]=[])).push(val)}
+   else if(n[0]==='y'&&extra)(r.nb[k]||(r.nb[k]={}))[n]=val;
+   else if(n==='pathloss'&&k){if(k===1){const m=r.x||(r.x={});(m['x:Downlink.Pathloss [SCell 1]']||(m['x:Downlink.Pathloss [SCell 1]']=[])).push(val)}}
+   else if(KPIS.includes(n)){(r.a[n]||(r.a[n]=[])).push(val);Object.assign(r,{lat:last.lat,lon:last.lon,pci:last.pci,earfcn:last.earfcn,eci:last.eci})}
    else if(n==='nrsrp'||n==='npci')(r.nb[k]||(r.nb[k]={}))[n]=val;
  })});
  const out=[];
@@ -98,7 +111,10 @@ function parseCdf(decl,data,gps,diag,bin=2){
   if(!r.lat||!r.lon)continue;
   for(const n of KPIS)r[n]=r.a[n]?+(r.a[n].reduce((x,y)=>x+y)/r.a[n].length).toFixed(1):null;
   for(const c of Object.values(r.nb))if(c.nrsrp!==undefined&&(r.best===undefined||c.nrsrp>r.best)){r.best=+c.nrsrp.toFixed(1);r.bpci=c.npci}
-  r.nbl=Object.values(r.nb).filter(c=>c.nrsrp!==undefined&&c.npci!==undefined).sort((a,b)=>b.nrsrp-a.nrsrp).slice(0,8).map(c=>[c.npci,+c.nrsrp.toFixed(1)]);
+  for(const [q,v] of Object.entries(r.x||{}))r[q]=+(v.reduce((a,b)=>a+b)/v.length).toFixed(2);
+  const top=Object.values(r.nb).filter(c=>c.nrsrp!==undefined).sort((a,b)=>b.nrsrp-a.nrsrp)[0];
+  for(const [q,v] of Object.entries(top||{}))if(q.startsWith('y:'))r[q]=+v.toFixed(2);
+  delete r.x;r.nbl=Object.values(r.nb).filter(c=>c.nrsrp!==undefined&&c.npci!==undefined).sort((a,b)=>b.nrsrp-a.nrsrp).slice(0,8).map(c=>[c.npci,+c.nrsrp.toFixed(1)]);
   delete r.a;delete r.nb;out.push(r)}
  if(diag)Object.assign(diag,{rsrp:nr,gps:gps.length,names:[...seen].filter(n=>/rsrp/i.test(n)).slice(0,6)});
  return out}
@@ -272,6 +288,15 @@ let cur='rsrp',onMap=false;
 const picked=()=>[...document.querySelectorAll('#metrics input:checked')].map(x=>x.value);
 const active=()=>rows.filter(r=>files.get(r.file));
 $('metrics').innerHTML=Object.keys(M).map(k=>`<div class="m${k===cur?' on':''}" data-k="${k}"><input type="checkbox" value="${k}"${k==='rsrp'?' checked':''}> <span>${M[k][0]}</span></div>`).join('');
+// thông số dò được từ log: tự thêm vào danh sách, chia 5 khoảng màu theo phân bố giá trị
+function addParams(list){const found=new Set();for(const r of list)for(const q in r)if(q[1]===':')found.add(q);
+ const fresh=[...found].filter(q=>!M[q]).sort();if(!fresh.length)return;
+ for(const q of fresh){const v=list.map(r=>r[q]).filter(x=>x!==undefined).sort((a,b)=>a-b),at=f=>v[Math.floor(f*(v.length-1))];
+  M[q]=[(q[0]==='y'?'Neighbor mạnh nhất: ':'Serving: ')+q.slice(2),[.2,.4,.6,.8].map(at)]}
+ const on=new Set(picked());
+ $('metrics').insertAdjacentHTML('beforeend',fresh.map(q=>`<div class="m" data-k="${esc(q)}"><input type="checkbox" value="${esc(q)}"${on.has(q)?' checked':''}> <span>${esc(M[q][0])}</span></div>`).join(''));findMetric()}
+function findMetric(){const t=$('mfind').value.trim().toLowerCase();document.querySelectorAll('#metrics .m').forEach(x=>x.hidden=!x.textContent.toLowerCase().includes(t))}
+$('mfind').oninput=findMetric;
 function mark(){document.querySelectorAll('.m').forEach(x=>x.classList.toggle('on',x.dataset.k===cur&&x.querySelector('input').checked))}
 $('metrics').onclick=e=>{const d=e.target.closest('.m');if(!d)return;const box=d.querySelector('input');
  if(e.target!==box)box.checked=!box.checked;const k=d.dataset.k;
@@ -352,6 +377,7 @@ const addLogs=g=>async e=>{const err=[],note=[];
     if(w)for(const m of (await w.async('string')).matchAll(/<trkpt lat="([-\d.]+)" lon="([-\d.]+)">\s*<time>([^<]+)<\/time>/g))gps.push([Math.floor(Date.parse(m[3])/1000),+m[1],+m[2]]);
     gps.sort((a,b)=>a[0]-b[0]);const diag={},out=parseCdf(await get(path.replace('data.cdf','declarations.cdf')),await get(path),gps,diag);
     for(const r of out){r.file=label;rows.push(r)}
+    addParams(out);
     if(!out.length)note.push(f.name+': 0 mẫu (số giây có RSRP: '+diag.rsrp+', điểm GPS: '+diag.gps+'; trường RSRP trong log: '+(diag.names.join(', ')||'không có')+')')}
    files.set(label,true);sigs.set(sig,label);grp.set(label,g)}
   catch(x){err.push(f.name+': '+x.message)}}
