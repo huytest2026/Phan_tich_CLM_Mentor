@@ -10,7 +10,7 @@
 @media(prefers-color-scheme:dark){:root{--bg:#1e1e1e;--fg:#eee;--bd:#444}}
 html,body{margin:0;height:100%;font:13px system-ui,sans-serif;background:var(--bg);color:var(--fg)}
 body{display:flex}i{display:inline-block;width:11px;height:11px;margin-right:5px}
-#right{flex:1;display:flex;flex-direction:column;min-width:0}#map{flex:1;min-height:0}#table{height:45%;overflow:auto;border-top:2px solid var(--bd)}#table th{position:sticky;top:0;background:var(--bg)}.m{margin-left:8px}.m span{cursor:pointer}.m.on span{color:#f26522;font-weight:700}label{display:block;margin:8px 0 2px;font-weight:600}table{border-collapse:collapse;width:100%}td,th{border:1px solid var(--bd);padding:2px 5px;text-align:right}
+#right{flex:1;display:flex;flex-direction:column;min-width:0}#maps{flex:1;display:flex;min-height:0}#map,#map2{flex:1;min-width:0}#map2{border-left:3px solid #f26522}[hidden]{display:none!important}#cmp{max-height:42%;overflow:auto;border-top:2px solid var(--bd);padding:4px 8px}.g{border:1px solid var(--bd);border-radius:4px;padding:5px;margin:6px 0}.g input[type=file]{width:100%;margin-top:4px}.tag{background:#fff;color:#111;padding:4px 8px;border-radius:4px;box-shadow:0 1px 4px #0006;font-weight:600}#table{height:45%;overflow:auto;border-top:2px solid var(--bd)}#table th{position:sticky;top:0;background:var(--bg)}.m{margin-left:8px}.m span{cursor:pointer}.m.on span{color:#f26522;font-weight:700}label{display:block;margin:8px 0 2px;font-weight:600}table{border-collapse:collapse;width:100%}td,th{border:1px solid var(--bd);padding:2px 5px;text-align:right}
 #side{width:320px;display:flex;flex-direction:column;border-right:1px solid var(--bd);min-height:0}
 .p{padding:6px 10px}.tabs button{width:50%;padding:7px;border:0;border-bottom:2px solid var(--bd);background:none;color:inherit;font-weight:600;cursor:pointer}
 .tabs .on{border-color:#f26522}.tab{flex:1;overflow:auto;padding:0 10px}details{margin-left:4px}summary{cursor:pointer}
@@ -26,8 +26,10 @@ body{display:flex}i{display:inline-block;width:11px;height:11px;margin-right:5px
 <label>Tô màu sector theo</label><select id="cby"><option value="band">Băng tần</option><option value="az">Azimuth</option><option value="cell">Mỗi sector một màu</option><option value="pci">PCI</option></select>
 <div id="pal"></div><p><button id="reset">Trả màu mặc định</button></p><input id="q" placeholder="Tìm tên site / cell…"><div id="tree"></div></div>
 <div id="td" class="tab" hidden>
-<label>Thêm log .trp – mỗi lần chọn được cộng thêm (bản v2)</label><input id="trp" type="file" accept=".trp" multiple>
-<div id="logs"></div><p><button id="sendlog">Send to Map View</button></p>
+<div class="g"><b>Log TRƯỚC xử lý</b><input id="trp" type="file" accept=".trp" multiple><div id="logs"></div></div>
+<div class="g"><b>Log SAU xử lý</b><input id="trp2" type="file" accept=".trp" multiple><div id="logs2"></div></div>
+<div class="g"><label style="margin:0"><input type="checkbox" id="cmpon"> <b>Bật so sánh Trước / Sau (bản v3)</b></label></div>
+<p><button id="sendlog">Send to Map View</button></p>
 <details open><summary><b>LTE Serving Cell Signal Quality</b></summary><div id="metrics"></div></details>
 <label>Phân tích</label><select id="mode"><option value="">Thường</option><option value="spider">Spider Move (rê chuột vào điểm đo)</option>
 <option value="cover">Sector Coverage</option><option value="intel">Sector Coverage Intelligence (bấm vào sector)</option></select><div id="ana"></div>
@@ -36,7 +38,7 @@ body{display:flex}i{display:inline-block;width:11px;height:11px;margin-right:5px
 <div id="leg"></div><div id="sum"></div></div>
 <div class="p" id="st"></div>
 <details class="p"><summary>Dùng bản đồ Google (cần API key)</summary><input id="gkey" type="password" placeholder="Google Maps API key"> <button id="gbtn">Bật</button></details>
-</div><div id="right"><div id="map"></div><div id="table" hidden></div></div>
+</div><div id="right"><div id="maps"><div id="map"></div><div id="map2" hidden></div></div><div id="cmp" hidden></div><div id="table" hidden></div></div>
 <script>
 // ===== PARSER =====
 function varint(b,p){let r=0,m=1,c;do{c=b[p.i++];r+=(c&127)*m;m*=128}while(c&128);return r}
@@ -127,7 +129,7 @@ function radius(c){const mpp=156543*Math.cos(c.lat*Math.PI/180)/2**map.getZoom()
 function shape(c){const R=radius(c)/111320,k=Math.cos(c.lat*Math.PI/180),has=isFinite(c.az),p=has?[[c.lat,c.lon]]:[];
  for(let a=has?c.az-25:0;a<=(has?c.az+25:360);a+=has?10:30){const q=a*Math.PI/180;p.push([c.lat+R*Math.cos(q),c.lon+R*Math.sin(q)/k])}return p}
 function drawCells(){sec.clearLayers();for(const c of shown){const col=cellColor(c);
- c.layer=L.polygon(shape(c),{color:col,weight:c===focus?4:1.5,fillColor:col,fillOpacity:c===focus?.6:.15}).on('click',e=>{if(mode==='intel')intel(c);else L.popup().setLatLng(e.latlng).setContent(popCell(c)).openOn(map)}).addTo(sec)}top_();labels()}
+ c.layer=L.polygon(shape(c),{color:col,weight:c===focus?4:1.5,fillColor:col,fillOpacity:c===focus?.6:.15}).on('click',e=>{if(mode==='intel')intel(c);else L.popup().setLatLng(e.latlng).setContent(popCell(c)).openOn(map)}).addTo(sec)}cells2();top_();labels()}
 function top_(){line.eachLayer(l=>l.bringToFront());pts.eachLayer(l=>l.bringToFront())}
 function labels(){lab.clearLayers();if(!$('names').checked||map.getZoom()<14)return;const v=map.getBounds();let n=0;
  for(const c of shown){if(!v.contains([c.lat,c.lon]))continue;if(++n>300)break;
@@ -156,7 +158,7 @@ $('cell').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('st').text
 // ----- dataset -----
 let cur='rsrp',onMap=false;
 const picked=()=>[...document.querySelectorAll('#metrics input:checked')].map(x=>x.value);
-const active=()=>{const on=new Set([...document.querySelectorAll('#logs input:checked')].map(x=>x.value));return rows.filter(r=>on.has(r.file))};
+const active=()=>rows.filter(r=>files.get(r.file));
 $('metrics').innerHTML=Object.keys(M).map(k=>`<div class="m${k===cur?' on':''}" data-k="${k}"><input type="checkbox" value="${k}"${k==='rsrp'?' checked':''}> <span>${M[k][0]}</span></div>`).join('');
 function mark(){document.querySelectorAll('.m').forEach(x=>x.classList.toggle('on',x.dataset.k===cur&&x.querySelector('input').checked))}
 $('metrics').onclick=e=>{const d=e.target.closest('.m');if(!d)return;const box=d.querySelector('input');
@@ -164,7 +166,7 @@ $('metrics').onclick=e=>{const d=e.target.closest('.m');if(!d)return;const box=d
  if(box.checked){cur=k;onMap=true}else if(cur===k)cur=picked().pop()||'rsrp';
  mark();if(onMap)draw();else summary();table()};
 const utc=t=>{const d=new Date(t*1000);return{time:d.toISOString().slice(11,19)+'.000',date:(d.getUTCMonth()+1)+'/'+d.getUTCDate()+'/'+d.getUTCFullYear()}};
-function summary(){let leg='';
+function summary(){compare();if(cmpOn){$('leg').innerHTML='';$('sum').innerHTML='';return}let leg='';
  for(const k of picked()){const v=active().map(r=>r[k]).filter(x=>x!==null&&x!==undefined);
   if(!v.length){if(rows.length)leg+=`<label>${M[k][0]}</label><div>Log không có thông số này</div>`;continue}
   const n=Array(M[k][1].length+1).fill(0);for(const x of v)n[bandOf(k,x)]++;const t=stats(v);
@@ -175,10 +177,11 @@ function summary(){let leg='';
 function beside(rs,i){if(!i)return rs.map(r=>[r.lat,r.lon]);const z=map.getZoom(),p=rs.map(r=>map.project([r.lat,r.lon],z));let nx=1,ny=0;
  return p.map((q,j)=>{const a=p[Math.max(0,j-3)],b=p[Math.min(p.length-1,j+3)],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
   if(len>3){nx=-dy/len;ny=dx/len}return map.unproject([q.x+nx*9*i,q.y+ny*9*i],z)})}
+function plot(list,layer,m){picked().forEach((k,i)=>{const vals=list.filter(r=>r[k]!==null&&r[k]!==undefined),at=beside(vals,i);
+ vals.forEach((r,j)=>L.circleMarker(at[j],{radius:4,stroke:false,fillOpacity:1,fillColor:color(k,r[k])}).on('click',()=>m===map?popup(r):popup2(r)).on('mouseover',()=>{if(mode==='spider')spider(r)}).addTo(layer))})}
 function draw(fit){pts.clearLayers();line.clearLayers();const all=active();
- picked().forEach((k,i)=>{const vals=all.filter(r=>r[k]!==null&&r[k]!==undefined),at=beside(vals,i);
-  vals.forEach((r,j)=>L.circleMarker(at[j],{radius:4,stroke:false,fillOpacity:1,fillColor:color(k,r[k])}).on('click',()=>popup(r)).on('mouseover',()=>{if(mode==='spider')spider(r)}).addTo(pts))});
- if(mode==='cover')cover();if(mode==='intel'&&focus)intel(focus,false);
+ if(cmpOn){const t=all.filter(r=>grp.get(r.file)==='t'),a=all.filter(r=>grp.get(r.file)==='s');pts2.clearLayers();plot(t,pts,map);plot(a,pts2,map2)}
+ else{plot(all,pts,map);if(mode==='cover')cover();if(mode==='intel'&&focus)intel(focus,false)}
  if(fit&&all.length)map.fitBounds(all.map(r=>[r.lat,r.lon]));summary()}
 map.on('zoomend',()=>{if(onMap&&picked().length>1&&mode!=='cover'&&mode!=='intel')draw()});
 function popup(r){line.clearLayers();const s=serving(r);if(s)L.polyline([[r.lat,r.lon],[s.c.lat,s.c.lon]],{color:'#d000d0'}).addTo(line);
@@ -195,14 +198,21 @@ $('xls').onclick=()=>{const rs=active();if(!rs.length){$('st').textContent='Chư
  for(const k of picked()){const v=rs.map(r=>r[k]).filter(x=>x!=null);if(!v.length)continue;const t=stats(v),n=Array(M[k][1].length+1).fill(0);for(const x of v)n[bandOf(k,x)]++;
   out.push([M[k][0],t.count,t.lavg,t.mean,t.min,t.max,t.std,t.var,t.p5,t.p90],[M[k][0],'Band','Count','PDF %','CDF %']);let c=0;
   n.forEach((x,i)=>{c+=x;out.push([M[k][0],bandName(k,i),x,+(x*100/v.length).toFixed(2),+(c*100/v.length).toFixed(2)])})}
- XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(out),'Statistic Data 1');XLSX.writeFile(wb,'Table_View_Data.xlsx')};
-const sigs=new Map(),files=new Map(); // tên file -> đang tích?
-function listLogs(){$('logs').innerHTML=[...files].map(([n,on])=>`<div style="display:flex;gap:4px;align-items:center;margin:4px 0"><label style="flex:1;margin:0;word-break:break-all"><input type="checkbox"${on?' checked':''} value="${esc(n)}"> ${esc(n)}</label><button data-rm="${esc(n)}" title="Gỡ log này">✕</button></div>`).join('')+(files.size>1?'<button data-rm="*">Gỡ tất cả log</button>':'')}
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(out),'Statistic Data 1');if(cmpOn)XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Metric','Chỉ tiêu','Trước','Sau','Chênh lệch'],...cmpRows().map(r=>r.slice(0,5))]),'So sanh Truoc-Sau');
+ XLSX.writeFile(wb,'Table_View_Data.xlsx')};
+const sigs=new Map(),files=new Map(),grp=new Map(); // tên file -> đang tích?
+function listLogs(){for(const [g,id] of [['t','logs'],['s','logs2']]){const l=[...files].filter(([n])=>grp.get(n)===g);
+ $(id).innerHTML=l.map(([n,on])=>`<div style="display:flex;gap:4px;align-items:center;margin:4px 0"><label style="flex:1;margin:0;word-break:break-all;font-weight:400"><input type="checkbox"${on?' checked':''} value="${esc(n)}"> ${esc(n)}</label><button data-sw="${esc(n)}" title="Chuyển sang nhóm kia">⇅</button><button data-rm="${esc(n)}" title="Gỡ log này">✕</button></div>`).join('')+(l.length>1?`<button data-rm="*">Gỡ tất cả log nhóm này</button>`:'')}}
 function redraw(){line.clearLayers();if(onMap)draw();else{pts.clearLayers();summary()}table()}
-$('logs').onclick=e=>{const n=e.target.dataset.rm;if(n===undefined)return;
- if(n==='*'){files.clear();sigs.clear();rows=[]}else{files.delete(n);for(const [k,v] of sigs)if(v===n)sigs.delete(k);rows=rows.filter(r=>r.file!==n)}
- if(!rows.length){onMap=false;$('ana').innerHTML=''}listLogs();redraw();$('st').textContent='Còn '+files.size+' log, '+rows.length+' mẫu'};
-$('trp').onchange=async e=>{const err=[],note=[];
+function dropLog(n){files.delete(n);grp.delete(n);for(const [k,v] of sigs)if(v===n)sigs.delete(k);rows=rows.filter(r=>r.file!==n)}
+for(const [g,id] of [['t','logs'],['s','logs2']]){
+ $(id).onclick=e=>{const n=e.target.dataset.rm,w=e.target.dataset.sw;
+  if(w!==undefined)grp.set(w,g==='t'?'s':'t');
+  else if(n==='*'){for(const [f,x] of [...grp])if(x===g)dropLog(f)}
+  else if(n!==undefined)dropLog(n);else return;
+  if(!rows.length){onMap=false;$('ana').innerHTML=''}listLogs();redraw();$('st').textContent='Còn '+files.size+' log, '+rows.length+' mẫu'};
+ $(id).onchange=e=>{files.set(e.target.value,e.target.checked);redraw()}}
+const addLogs=g=>async e=>{const err=[],note=[];
  for(const f of e.target.files){$('st').textContent='Đang đọc '+f.name+'…';
   const sig=f.name+'|'+f.size+'|'+f.lastModified;
   let label=sigs.get(sig);if(!label){label=f.name;for(let i=2;files.has(label);i++)label=f.name+' ('+i+')'}
@@ -215,12 +225,12 @@ $('trp').onchange=async e=>{const err=[],note=[];
     gps.sort((a,b)=>a[0]-b[0]);const diag={},out=parseCdf(await get(path.replace('data.cdf','declarations.cdf')),await get(path),gps,diag);
     for(const r of out){r.file=label;rows.push(r)}
     if(!out.length)note.push(f.name+': 0 mẫu (số giây có RSRP: '+diag.rsrp+', điểm GPS: '+diag.gps+'; trường RSRP trong log: '+(diag.names.join(', ')||'không có')+')')}
-   files.set(label,true);sigs.set(sig,label)}
+   files.set(label,true);sigs.set(sig,label);grp.set(label,g)}
   catch(x){err.push(f.name+': '+x.message)}}
  rows.sort((a,b)=>a.t-b.t);e.target.value='';listLogs();
  $('st').textContent=err.length?'Lỗi: '+err.join('; '):'Đang có '+files.size+' log, '+rows.length+' mẫu.'+(onMap?'':' Bấm "Send to Map View".');if(note.length)$('st').textContent+=' '+note.join('; ');redraw()};
 $('sendlog').onclick=()=>{if(!rows.length){if(!/0 mẫu|Lỗi/.test($('st').textContent))$('st').textContent='Chưa có mẫu nào để đưa lên map';return}onMap=true;draw(true)};
-$('logs').onchange=e=>{files.set(e.target.value,e.target.checked);redraw()};
+$('trp').onchange=addLogs('t');$('trp2').onchange=addLogs('s');
 // ----- Google (Map Tiles API chính thức) -----
 $('gbtn').onclick=async()=>{const key=$('gkey').value.trim();if(!key)return;
  try{const res=await fetch('https://tile.googleapis.com/v1/createSession?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mapType:'roadmap',language:'vi-VN',region:'VN'})});
@@ -280,5 +290,38 @@ map.on('contextmenu',e=>{const d=document.createElement('div');d.innerHTML='<but
  const [a,b,c]=d.querySelectorAll('button');a.onclick=removeAll;b.onclick=()=>{map.closePopup();shown=cells.slice();refresh()};
  c.onclick=()=>{map.closePopup();line.clearLayers();pts.clearLayers();onMap=false;mode='';focus=null;$('mode').value='';$('ana').innerHTML='';drawCells()};
  L.popup().setLatLng(e.latlng).setContent(d).openOn(map)});
+// ----- so sánh trước / sau -----
+let cmpOn=false,map2=null,pts2,sec2,syncing=false,tags=[];
+function popup2(r){L.popup().setLatLng([r.lat,r.lon]).setContent(utc(r.t).date+' '+utc(r.t).time+' UTC<br>'+Object.keys(M).filter(k=>r[k]!=null).map(k=>M[k][0]+': '+r[k]).join('<br>')+`<br>PCI ${r.pci} – eNodeB ${Math.floor(r.eci/256)} – Cell ${r.eci%256}`).openOn(map2)}
+function sync(a,b){a.on('move',()=>{if(syncing||!cmpOn)return;syncing=true;b.setView(a.getCenter(),a.getZoom(),{animate:false});syncing=false})}
+const tag=(m,text)=>{const c=L.control({position:'bottomleft'});c.onAdd=()=>{const d=L.DomUtil.create('div','tag');d.textContent=text;return d};return c.addTo(m)};
+function baseUrl(){let u;map.eachLayer(l=>{if(l instanceof L.TileLayer)u=l._url});return u}
+let tile2;
+function makeMap2(){map2=L.map('map2',{preferCanvas:true}).setView(map.getCenter(),map.getZoom());tile2=L.tileLayer(baseUrl(),{maxNativeZoom:19,maxZoom:21,attribution:'© Esri'}).addTo(map2);
+ sec2=L.layerGroup().addTo(map2);pts2=L.layerGroup().addTo(map2);sync(map,map2);sync(map2,map);map.on('baselayerchange',e=>tile2.setUrl(e.layer._url))}
+function cells2(){if(!sec2)return;sec2.clearLayers();if(!cmpOn)return;for(const c of shown){const col=cellColor(c);
+ L.polygon(shape(c),{color:col,weight:1.5,fillColor:col,fillOpacity:.15}).bindPopup(info(c)).addTo(sec2)}pts2.eachLayer(l=>l.bringToFront())}
+const GOOD={rsrp:1,sinr:1,rsrq:1,rssi:0,pathloss:-1,pdsch:1,txpwr:-1};
+function cmpRows(){const all=active(),g=x=>all.filter(r=>grp.get(r.file)===x),T=g('t'),S=g('s'),out=[];
+ for(const k of picked()){const va=T.map(r=>r[k]).filter(x=>x!=null),vb=S.map(r=>r[k]).filter(x=>x!=null),a=va.length?stats(va):null,b=vb.length?stats(vb):null;
+  const add=(name,x,y,dir,unit='')=>out.push([M[k][0],name,x,y,x!=null&&y!=null?y-x:null,dir,unit]);
+  add('Số mẫu',va.length,vb.length,0);
+  for(const [n,f] of [['Mean','mean'],['LAVG','lavg'],['Min','min'],['Max','max'],['5%-ile','p5'],['90%-ile','p90']])add(n,a&&a[f],b&&b[f],GOOD[k]);
+  const th=M[k][1];for(let i=0;i<=th.length;i++){const pc=v=>v.length?v.filter(x=>bandOf(k,x)===i).length*100/v.length:null;
+   const dir=GOOD[k]&&i===th.length?GOOD[k]:GOOD[k]&&i===0?-GOOD[k]:0;add('% '+bandName(k,i),pc(va),pc(vb),dir,'%')}}
+ return out}
+function compare(){if(!cmpOn){$('cmp').hidden=true;return}$('cmp').hidden=false;
+ const f=(v,u)=>v==null?'—':(Number.isInteger(v)&&!u?v:v.toFixed(2))+u;let last,h='';
+ for(const [k,n,a,b,d,dir,u] of cmpRows()){if(k!==last){h+=`<tr><th style="text-align:left">${k}</th><th>Trước</th><th>Sau</th><th>Chênh lệch (Sau − Trước)</th></tr>`;last=k}
+  const good=d&&dir?d*dir>0:null;h+=`<tr><td style="text-align:left">${n}</td><td>${f(a,u)}</td><td>${f(b,u)}</td><td style="font-weight:600;color:${good===null?'inherit':good?'#0a9a2a':'#e01b1b'}">${d>0?'+':''}${f(d,u)}${good===null?'':good?' ▲ tốt hơn':' ▼ xấu hơn'}</td></tr>`}
+ const leg=picked().map(k=>`<b>${M[k][0]}:</b> `+Array.from({length:M[k][1].length+1},(_,i)=>`<i style="background:${color(k,i===0?-999:M[k][1][i-1])}"></i>${bandName(k,i)}`).join(' ')).join('<br>');
+ $('cmp').innerHTML=h?leg+'<table>'+h+'</table>':'Hãy tích ít nhất một thông số'}
+function setCompare(on){cmpOn=on;$('map2').hidden=!on;tags.forEach(t=>t.remove());tags=[];
+ if(on){mode='';focus=null;$('mode').value='';$('ana').innerHTML='';if(!map2)makeMap2();tile2.setUrl(baseUrl());onMap=true}
+ $('mode').disabled=on;map.invalidateSize();if(on){map2.invalidateSize();tags=[tag(map,'TRƯỚC xử lý'),tag(map2,'SAU xử lý')]}
+ if(rows.length){drawCells();draw(on)}else{drawCells();compare()}
+ if(on){map.invalidateSize();map2.invalidateSize();map2.setView(map.getCenter(),map.getZoom(),{animate:false});cells2()}
+ else map.invalidateSize()}
+$('cmpon').onchange=e=>setCompare(e.target.checked);
 }
 </script></body></html>
