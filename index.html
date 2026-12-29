@@ -303,12 +303,12 @@ function beside(rs,i){if(!i)return rs.map(r=>[r.lat,r.lon]);const z=map.getZoom(
   if(len>3){nx=-dy/len;ny=dx/len}return map.unproject([q.x+nx*9*i,q.y+ny*9*i],z)})}
 function plot(list,layer,m){picked().forEach((k,i)=>{const vals=list.filter(r=>r[k]!==null&&r[k]!==undefined),at=beside(vals,i);
  vals.forEach((r,j)=>vis(k,r)&&tip(L.circleMarker(at[j],{radius:4,stroke:false,fillOpacity:1,fillColor:color(k,r[k])}).on('click',()=>m===map?popup(r):popup2(r)).on('mouseover',()=>{if(mode==='spider')spider(r)}),r).addTo(layer))})}
-function draw(fit){pts.clearLayers();line.clearLayers();const all=active();
- if(cmpOn){const t=all.filter(r=>grp.get(r.file)==='t'),a=all.filter(r=>grp.get(r.file)==='s');pts2.clearLayers();plot(t,pts,map);plot(a,pts2,map2)}
- else{plot(all,pts,map);if(mode==='cover')cover();if(mode==='intel'&&focus)intel(focus,false)}
+function draw(fit){pts.clearLayers();clearLines();const all=active();
+ if(cmpOn)pts2.clearLayers();for(const v of views())plot(v.rows,v.pts,v.pts===pts?map:map2);
+ if(mode==='cover')cover();if(mode==='intel'&&focus)intel(focus,false);
  if(fit&&all.length)map.fitBounds(all.map(r=>[r.lat,r.lon]));summary()}
 map.on('zoomend',()=>{if(onMap&&picked().length>1&&mode!=='cover'&&mode!=='intel')draw()});
-function popup(r){line.clearLayers();const s=serving(r);if(s)L.polyline([[r.lat,r.lon],[s.c.lat,s.c.lon]],{color:'#d000d0'}).addTo(line);
+function popup(r){clearLines();const s=serving(r);if(s)L.polyline([[r.lat,r.lon],[s.c.lat,s.c.lon]],{color:'#d000d0'}).addTo(lineOf(r));
  L.popup().setLatLng([r.lat,r.lon]).setContent(utc(r.t).time+' UTC<br>'+Object.keys(M).filter(k=>r[k]!=null).map(k=>M[k][0]+': '+r[k]).join('<br>')+`<br>PCI ${r.pci} / EARFCN ${r.earfcn}<br>eNodeB ${Math.floor(r.eci/256)} – Cell ${r.eci%256}`
   +(r.best!==undefined?`<br>Neighbor mạnh nhất: PCI ${r.bpci}, ${r.best} dBm`:'')+(s?`<br><b>${esc(s.c.name)}</b> (${s.d.toFixed(2)} km, ${s.how})`:'')).openOn(map)}
 function tableData(){const ks=picked();return[['Time','Date','Latitude','Longitude',...ks.map(k=>M[k][0])],...active().map(r=>{const d=utc(r.t);return[d.time,d.date,+r.lat.toFixed(7),+r.lon.toFixed(7),...ks.map(k=>r[k]??'')]})]}
@@ -327,7 +327,7 @@ $('xls').onclick=()=>{const rs=active();if(!rs.length){$('st').textContent='Chư
 const sigs=new Map(),files=new Map(),grp=new Map(); // tên file -> đang tích?
 function listLogs(){for(const [g,id] of [['t','logs'],['s','logs2']]){const l=[...files].filter(([n])=>grp.get(n)===g);
  $(id).innerHTML=l.map(([n,on])=>`<div style="display:flex;gap:4px;align-items:center;margin:4px 0"><label style="flex:1;margin:0;word-break:break-all;font-weight:400"><input type="checkbox"${on?' checked':''} value="${esc(n)}"> ${esc(n)}</label><button data-sw="${esc(n)}" title="Chuyển sang nhóm kia">⇅</button><button data-rm="${esc(n)}" title="Gỡ log này">✕</button></div>`).join('')+(l.length>1?`<button data-rm="*">Gỡ tất cả log nhóm này</button>`:'')}}
-function redraw(){line.clearLayers();if(onMap)draw();else{pts.clearLayers();summary()}table()}
+function redraw(){clearLines();if(onMap)draw();else{pts.clearLayers();summary()}table()}
 function dropLog(n){files.delete(n);grp.delete(n);for(const [k,v] of sigs)if(v===n)sigs.delete(k);rows=rows.filter(r=>r.file!==n)}
 for(const [g,id] of [['t','logs'],['s','logs2']]){
  $(id).onclick=e=>{const n=e.target.dataset.rm,w=e.target.dataset.sw;
@@ -382,49 +382,64 @@ function palette(){const by=$('cby').value;if(by==='cell'||!cells.length){$('pal
 $('pal').onchange=e=>{group.set(e.target.dataset.g,e.target.value);refresh()};
 $('cby').onchange=()=>{palette();refresh()};
 $('reset').onclick=()=>{own.clear();group.clear();palette();refresh()};
-function refresh(){drawCells();if(onMap)draw();else line.clearLayers()}
-function removeAll(){shown=[];focus=null;sec.clearLayers();lab.clearLayers();line.clearLayers();map.closePopup();ticks();cells2();$('st').textContent='Đã gỡ toàn bộ cell khỏi map'}
-const seg=(r,c,col,w,dash)=>L.polyline([[r.lat,r.lon],[c.lat,c.lon]],{color:col,weight:w,opacity:.8,dashArray:dash,interactive:false}).addTo(line);
-function spider(r){line.clearLayers();const s=serving(r),out=[`<b>${utc(r.t).time} UTC</b> – RSRP ${r.rsrp}`];
+function refresh(){drawCells();if(onMap)draw();else clearLines()}
+function removeAll(){shown=[];focus=null;sec.clearLayers();lab.clearLayers();clearLines();map.closePopup();ticks();cells2();$('st').textContent='Đã gỡ toàn bộ cell khỏi map'}
+// ----- mỗi map một "khung nhìn": bình thường 1, so sánh Trước/Sau thì 2 -----
+let line2=null;
+const isSau=r=>cmpOn&&grp.get(r.file)==='s';
+function views(){const a=active();if(!cmpOn)return[{line,pts,rows:a,tag:''}];
+ return[{line,pts,rows:a.filter(r=>grp.get(r.file)==='t'),tag:'TRƯỚC'},{line:line2,pts:pts2,rows:a.filter(r=>grp.get(r.file)==='s'),tag:'SAU'}]}
+const lineOf=r=>isSau(r)?line2:line;
+const openPop=r=>isSau(r)?popup2(r):popup(r);
+function clearLines(){line.clearLayers();line2?.clearLayers()}
+const head=v=>v.tag?`<p style="margin:8px 0 2px"><b>${v.tag} xử lý</b></p>`:'';
+const seg=(r,c,col,w,dash)=>L.polyline([[r.lat,r.lon],[c.lat,c.lon]],{color:col,weight:w,opacity:.8,dashArray:dash,interactive:false}).addTo(lineOf(r));
+function spider(r){clearLines();const s=serving(r),out=[`<b>${isSau(r)?'SAU · ':cmpOn?'TRƯỚC · ':''}${utc(r.t).time} UTC</b> – RSRP ${r.rsrp}`];
  if(s){seg(r,s.c,'#0000e0',4);out.push(`Serving: ${esc(s.c.name)} (${s.d.toFixed(2)} km, ${s.how})`)}else out.push(`Serving PCI ${r.pci}: không tìm thấy trong cell file`);
  for(const [pci,v] of r.nbl||[]){const n=byPci(r,pci);if(n&&n.c!==s?.c){seg(r,n.c,'#1e66ff',1,'5 4');out.push(`Neighbor: ${esc(n.c.name)} – PCI ${pci}, ${v} dBm`)}}
  $('ana').innerHTML=out.join('<br>')}
-function groups(){const g=new Map();let miss=0;for(const r of active()){const s=serving(r);if(!s){miss++;continue}if(!g.has(s.c))g.set(s.c,[]);g.get(s.c).push(r)}return{g,miss}}
+function groups(list=active()){const g=new Map();let miss=0;for(const r of list){const s=serving(r);if(!s){miss++;continue}if(!g.has(s.c))g.set(s.c,[]);g.get(s.c).push(r)}return{g,miss}}
 const avg=(l,k)=>{const v=l.map(r=>r[k]).filter(x=>x!=null);return v.length?(v.reduce((a,b)=>a+b,0)/v.length).toFixed(1):'—'};
 function need(){if(!cells.length||!active().length){$('ana').innerHTML='Cần nhập cả cell file và log';return true}
  if(!shown.length){shown=cells.slice();drawCells()}return false}
-function cover(){if(need())return;line.clearLayers();pts.clearLayers();const {g,miss}=groups();
- for(const [c,l] of g){const col=cellColor(c);for(const r of l){if(!vis('rsrp',r))continue;seg(r,c,col,1);tip(L.circleMarker([r.lat,r.lon],{radius:4,stroke:false,fillOpacity:1,fillColor:col}).on('click',()=>popup(r)),r).addTo(pts)}}
- $('ana').innerHTML='<table><tr><th>Sector</th><th>Mẫu</th><th>RSRP</th></tr>'+[...g].sort((a,b)=>b[1].length-a[1].length).map(([c,l])=>`<tr><td><i style="background:${cellColor(c)}"></i>${esc(c.name)}</td><td>${l.length}</td><td>${avg(l,'rsrp')}</td></tr>`).join('')+'</table>'+(miss?`<p>${miss} mẫu không ghép được sector</p>`:'')}
-function intel(c,fit=true){if(need())return;focus=c;drawCells();line.clearLayers();pts.clearLayers();
- const {g}=groups(),l=g.get(c)||[],nb=active().filter(r=>(r.nbl||[]).some(([p])=>p===c.pci&&byPci(r,p)?.c===c));
- for(const r of active())if(vis('rsrp',r))tip(L.circleMarker([r.lat,r.lon],{radius:3,stroke:false,fillOpacity:.5,fillColor:'#999'}).on('click',()=>popup(r)),r).addTo(pts);
- for(const r of nb)if(vis('rsrp',r))tip(L.circleMarker([r.lat,r.lon],{radius:4,color:'#7000c0',weight:2,fill:false}).on('click',()=>popup(r)),r).addTo(pts);
- for(const r of l){if(!vis('rsrp',r))continue;seg(r,c,cellColor(c),1);tip(L.circleMarker([r.lat,r.lon],{radius:5,stroke:false,fillOpacity:1,fillColor:color('rsrp',r.rsrp)}).on('click',()=>popup(r)),r).addTo(pts)}
- if(fit&&l.length)map.fitBounds([[c.lat,c.lon],...l.map(r=>[r.lat,r.lon])]);
- const d=l.map(r=>dist(r,c)),back=l.filter(r=>offAz(c,r)>90).length;
- $('ana').innerHTML=`<p><b>${esc(c.name)}</b><br>Mẫu phục vụ: ${l.length} (${(l.length*100/active().length).toFixed(1)}%)<br>Mẫu chỉ thấy là neighbor: ${nb.length} (vòng tím)`
-  +(l.length?`<br>RSRP TB ${avg(l,'rsrp')} · SINR TB ${avg(l,'sinr')}<br>Xa nhất ${Math.max(...d).toFixed(2)} km<br>Lệch azimuth &gt; 90°: ${back} mẫu (${(back*100/l.length).toFixed(0)}%)`:'')+'</p>'}
-$('mode').onchange=()=>{mode=$('mode').value;focus=null;line.clearLayers();$('ana').innerHTML='';
+function cover(){if(need())return;clearLines();let html='';
+ for(const v of views()){v.pts.clearLayers();const {g,miss}=groups(v.rows);
+  for(const [c,l] of g){const col=cellColor(c);for(const r of l){if(!vis('rsrp',r))continue;seg(r,c,col,1);tip(L.circleMarker([r.lat,r.lon],{radius:4,stroke:false,fillOpacity:1,fillColor:col}).on('click',()=>openPop(r)),r).addTo(v.pts)}}
+  html+=head(v)+'<table><tr><th>Sector</th><th>Mẫu</th><th>RSRP</th></tr>'+[...g].sort((a,b)=>b[1].length-a[1].length).map(([c,l])=>`<tr><td><i style="background:${cellColor(c)}"></i>${esc(c.name)}</td><td>${l.length}</td><td>${avg(l,'rsrp')}</td></tr>`).join('')+'</table>'+(miss?`<p>${miss} mẫu không ghép được sector</p>`:'')}
+ $('ana').innerHTML=html}
+function intel(c,fit=true){if(need())return;focus=c;drawCells();clearLines();let html=`<p><b>${esc(c.name)}</b></p>`;const bounds=[];
+ for(const v of views()){v.pts.clearLayers();
+  const l=groups(v.rows).g.get(c)||[],nb=v.rows.filter(r=>(r.nbl||[]).some(([p])=>p===c.pci&&byPci(r,p)?.c===c));
+  const dot=(r,o)=>{if(vis('rsrp',r))tip(L.circleMarker([r.lat,r.lon],o).on('click',()=>openPop(r)),r).addTo(v.pts)};
+  for(const r of v.rows)dot(r,{radius:3,stroke:false,fillOpacity:.5,fillColor:'#999'});
+  for(const r of nb)dot(r,{radius:4,color:'#7000c0',weight:2,fill:false});
+  for(const r of l){if(vis('rsrp',r))seg(r,c,cellColor(c),1);dot(r,{radius:5,stroke:false,fillOpacity:1,fillColor:color('rsrp',r.rsrp)});bounds.push([r.lat,r.lon])}
+  const d=l.map(r=>dist(r,c)),back=l.filter(r=>offAz(c,r)>90).length;
+  html+=head(v)+`<p>Mẫu phục vụ: ${l.length} (${(l.length*100/(v.rows.length||1)).toFixed(1)}%)<br>Mẫu chỉ thấy là neighbor: ${nb.length} (vòng tím)`
+   +(l.length?`<br>RSRP TB ${avg(l,'rsrp')} · SINR TB ${avg(l,'sinr')}<br>Xa nhất ${Math.max(...d).toFixed(2)} km<br>Lệch azimuth &gt; 90°: ${back} mẫu (${(back*100/l.length).toFixed(0)}%)`:'')+'</p>'}
+ if(fit&&bounds.length)map.fitBounds([[c.lat,c.lon],...bounds]);
+ $('ana').innerHTML=html}
+$('mode').onchange=()=>{mode=$('mode').value;focus=null;clearLines();$('ana').innerHTML='';
  if(mode&&!active().length){$('ana').innerHTML='Hãy nhập log trước';return}onMap=true;if(mode==='cover'&&$('cby').value==='band'){$('cby').value='cell';palette()}drawCells();draw();
- if(mode==='cover'){const b=[];line.eachLayer(l=>b.push(...l.getLatLngs()));if(b.length)map.fitBounds(b)}
+ if(mode==='cover'){const b=[];for(const g of [line,line2])g?.eachLayer(l=>b.push(...l.getLatLngs()));if(b.length)map.fitBounds(b)}
  if(mode==='spider'){if(!shown.length){shown=cells.slice();drawCells()}$('ana').innerHTML='Rê chuột vào điểm đo'}
  if(mode==='intel')$('ana').innerHTML=need()?$('ana').innerHTML:'Bấm vào một sector trên map'};
 map.on('contextmenu',e=>{const d=document.createElement('div');d.innerHTML='<button>Remove all cell sites</button><br><button>Hiện lại toàn bộ cell</button><br><button>Xóa đường spider / điểm đo</button>';
  const [a,b,c]=d.querySelectorAll('button');a.onclick=removeAll;b.onclick=()=>{map.closePopup();shown=cells.slice();refresh()};
- c.onclick=()=>{map.closePopup();line.clearLayers();pts.clearLayers();onMap=false;mode='';focus=null;$('mode').value='';$('ana').innerHTML='';drawCells();legends()};
+ c.onclick=()=>{map.closePopup();clearLines();pts.clearLayers();onMap=false;mode='';focus=null;$('mode').value='';$('ana').innerHTML='';drawCells();legends()};
  L.popup().setLatLng(e.latlng).setContent(d).openOn(map)});
 // ----- so sánh trước / sau -----
 let cmpOn=false,map2=null,pts2,sec2,syncing=false,tags=[];
-function popup2(r){L.popup().setLatLng([r.lat,r.lon]).setContent(utc(r.t).date+' '+utc(r.t).time+' UTC<br>'+Object.keys(M).filter(k=>r[k]!=null).map(k=>M[k][0]+': '+r[k]).join('<br>')+`<br>PCI ${r.pci} – eNodeB ${Math.floor(r.eci/256)} – Cell ${r.eci%256}`).openOn(map2)}
+function popup2(r){clearLines();const s=serving(r);if(s)L.polyline([[r.lat,r.lon],[s.c.lat,s.c.lon]],{color:'#d000d0'}).addTo(lineOf(r));
+ L.popup().setLatLng([r.lat,r.lon]).setContent(utc(r.t).date+' '+utc(r.t).time+' UTC<br>'+Object.keys(M).filter(k=>r[k]!=null).map(k=>M[k][0]+': '+r[k]).join('<br>')+`<br>PCI ${r.pci} – eNodeB ${Math.floor(r.eci/256)} – Cell ${r.eci%256}`).openOn(map2)}
 function sync(a,b){a.on('move',()=>{if(syncing||!cmpOn)return;syncing=true;b.setView(a.getCenter(),a.getZoom(),{animate:false});syncing=false})}
 const tag=(m,text)=>{const c=L.control({position:'bottomleft'});c.onAdd=()=>{const d=L.DomUtil.create('div','tag');d.textContent=text;return d};return c.addTo(m)};
 function baseUrl(){let u;map.eachLayer(l=>{if(l instanceof L.TileLayer)u=l._url});return u}
 let tile2;
 function makeMap2(){map2=L.map('map2',{preferCanvas:true}).setView(map.getCenter(),map.getZoom());tile2=L.tileLayer(baseUrl(),{maxNativeZoom:19,maxZoom:21,attribution:'© Esri'}).addTo(map2);
- sec2=L.layerGroup().addTo(map2);pts2=L.layerGroup().addTo(map2);sync(map,map2);sync(map2,map);ruler(map2);map.on('baselayerchange',e=>tile2.setUrl(e.layer._url))}
+ sec2=L.layerGroup().addTo(map2);line2=L.layerGroup().addTo(map2);pts2=L.layerGroup().addTo(map2);sync(map,map2);sync(map2,map);ruler(map2);map.on('baselayerchange',e=>tile2.setUrl(e.layer._url))}
 function cells2(){if(!sec2)return;sec2.clearLayers();if(!cmpOn)return;for(const c of shown){const col=cellColor(c);
- L.polygon(shape(c),{color:col,weight:1.5,fillColor:col,fillOpacity:.15}).bindPopup(info(c)).addTo(sec2)}pts2.eachLayer(l=>l.bringToFront())}
+ L.polygon(shape(c),{color:col,weight:c===focus?4:1.5,fillColor:col,fillOpacity:c===focus?.6:.15}).on('click',e=>{if(mode==='intel')intel(c);else L.popup().setLatLng(e.latlng).setContent(info(c)).openOn(map2)}).addTo(sec2)}pts2.eachLayer(l=>l.bringToFront())}
 const GOOD={rsrp:1,sinr:1,rsrq:1,rssi:0,pathloss:-1,pdsch:1,txpwr:-1};
 function cmpRows(){const all=active(),g=x=>all.filter(r=>grp.get(r.file)===x),T=g('t'),S=g('s'),out=[];
  for(const k of picked()){const va=T.map(r=>r[k]).filter(x=>x!=null),vb=S.map(r=>r[k]).filter(x=>x!=null),a=va.length?stats(va):null,b=vb.length?stats(vb):null;
@@ -441,8 +456,8 @@ function compare(){if(!cmpOn){$('cmp').hidden=true;return}$('cmp').hidden=false;
  const leg=picked().map(k=>`<b>${M[k][0]}:</b> `+Array.from({length:M[k][1].length+1},(_,i)=>`<i style="background:${color(k,i===0?-999:M[k][1][i-1])}"></i>${bandName(k,i)}`).join(' ')).join('<br>');
  $('cmp').innerHTML=h?leg+'<table>'+h+'</table>':'Hãy tích ít nhất một thông số'}
 function setCompare(on){cmpOn=on;$('map2').hidden=!on;tags.forEach(t=>t.remove());tags=[];
- if(on){mode='';focus=null;$('mode').value='';$('ana').innerHTML='';if(!map2)makeMap2();tile2.setUrl(baseUrl());onMap=true}
- $('mode').disabled=on;map.invalidateSize();if(on){map2.invalidateSize();tags=[tag(map,'TRƯỚC xử lý'),tag(map2,'SAU xử lý')]}
+ if(on){if(!map2)makeMap2();tile2.setUrl(baseUrl());onMap=true}
+ clearLines();map.invalidateSize();if(on){map2.invalidateSize();tags=[tag(map,'TRƯỚC xử lý'),tag(map2,'SAU xử lý')]}
  if(rows.length){drawCells();draw(on)}else{drawCells();compare()}
  if(on){map.invalidateSize();map2.invalidateSize();map2.setView(map.getCenter(),map.getZoom(),{animate:false});cells2()}
  else map.invalidateSize()}
