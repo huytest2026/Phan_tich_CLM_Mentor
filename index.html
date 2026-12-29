@@ -547,9 +547,9 @@ function popSpot(x){const d=x.all,row=(n,e)=>e?`<br>${n}: <b style="color:${FC[e
 const fx=v=>v===null||v===undefined?'—':+v.toFixed(1);
 function drawFlags(){flags?.clearLayers();flags2?.clearLayers();if(!results.length)return;
  flags=flags||L.layerGroup().addTo(map);if(map2&&!flags2)flags2=L.layerGroup().addTo(map2);
- for(const x of results){const put=(layer,e)=>L.marker([x.s.lat,x.s.lon],{icon:flagIcon(x.s,e?e.status:'Chưa đo')}).bindPopup(popSpot(x),{maxWidth:340}).on('click',()=>mark(x)).addTo(layer);
+ for(const x of results){const put=(layer,e)=>L.marker([x.s.lat,x.s.lon],{icon:flagIcon(x.s,e?e.status:'Chưa đo')}).bindPopup(popSpot(x),{maxWidth:340}).on('click',()=>markSpot(x)).addTo(layer);
   put(flags,cmpOn?x.t:x.all);if(cmpOn&&flags2)put(flags2,x.a)}}
-function mark(x){marks=marks||L.layerGroup().addTo(map);marks.clearLayers();if(!x.all)return;
+function markSpot(x){marks=marks||L.layerGroup().addTo(map);marks.clearLayers();if(!x.all)return;
  L.circle([x.s.lat,x.s.lon],{radius:cfg().dist*111195,color:'#7000c0',weight:1,fill:false,interactive:false}).addTo(marks);
  for(const q of x.all.take)L.circleMarker([q.r.lat,q.r.lon],{radius:7,color:'#ffe000',weight:3,fill:false,interactive:false}).addTo(marks)}
 function analyse(sp,e){const S=new Map(),nb=new Map();let strongNb=0,mod3=0;
@@ -580,7 +580,7 @@ function table2(){const two=results.some(x=>x.t&&x.a),cell=e=>e?`<td>${e.take.le
  $('bsres').innerHTML=`<b>${results.length} điểm đen</b>`+(two?` · Đạt trước: ${results.filter(x=>x.t?.status==='OK').length} · Đạt sau: ${results.filter(x=>x.a?.status==='OK').length}`:` · OK ${results.filter(x=>x.all?.status==='OK').length} · N-OK ${results.filter(x=>x.all?.status==='N-OK').length} · Chưa đo ${results.filter(x=>x.all?.status==='Chưa đo').length}`)
   +'<table><tr><th>Tên điểm đen</th>'+(two?'<th colspan="4">TRƯỚC</th><th colspan="4">SAU</th>':h)+'<th>Serving chính</th><th>Gợi ý</th></tr>'+(two?'<tr><th></th>'+h+h+'<th></th><th></th></tr>':'')
   +results.map((x,i)=>`<tr data-i="${i}"><td style="text-align:left">${esc(x.s.name)}</td>`+(two?cell(x.t)+cell(x.a):cell(x.all))+`<td>${esc(x.info?.name||'')}</td><td style="text-align:left">${esc(x.advice.join(' · '))}</td></tr>`).join('')+'</table>'}
-$('bsres').onclick=e=>{const tr=e.target.closest('tr[data-i]');if(!tr)return;const x=results[tr.dataset.i];map.setView([x.s.lat,x.s.lon],17);mark(x);L.popup({maxWidth:340}).setLatLng([x.s.lat,x.s.lon]).setContent(popSpot(x)).openOn(map)};
+$('bsres').onclick=e=>{const tr=e.target.closest('tr[data-i]');if(!tr)return;const x=results[tr.dataset.i];map.setView([x.s.lat,x.s.lon],17);markSpot(x);L.popup({maxWidth:340}).setLatLng([x.s.lat,x.s.lon]).setContent(popSpot(x)).openOn(map)};
 $('bsshow').onclick=()=>{if(compute()!==false)show(true)};
 $('bsrun').onclick=()=>{if(!active().length){$('bsinfo').textContent='Hãy nhập log ở tab Dataset trước';return}if(compute()===false)return;show(true);if(results.length){table2();map.invalidateSize();$('bsinfo').textContent='Đã tính '+results.length+' điểm'}};
 $('bsclr').onclick=()=>{chosen().forEach(s=>off.add(s));listSpots();results=[];flags?.clearLayers();flags2?.clearLayers();marks?.clearLayers();$('bsres').hidden=true;map.invalidateSize()};
