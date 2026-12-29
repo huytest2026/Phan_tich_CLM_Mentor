@@ -24,7 +24,7 @@ body{display:flex}i{display:inline-block;width:11px;height:11px;margin-right:5px
 <p><button id="send">Send to Map View</button> <button id="clr">Remove all cell sites</button><br>
 <label><input type="checkbox" id="names" checked> Hiện tên cell, azimuth khi zoom gần</label></p>
 <label>Tô màu sector theo</label><select id="cby"><option value="band">Băng tần</option><option value="az">Azimuth</option><option value="cell">Mỗi sector một màu</option><option value="pci">PCI</option></select>
-<div id="pal"></div><p><button id="reset">Trả màu mặc định</button></p><input id="q" placeholder="Tìm tên site / cell…"><p style="margin:6px 0"><button id="call">Chọn tất cả</button> <button id="cnone">Bỏ tất cả</button> <span id="ccnt"></span></p><div id="tree"></div></div>
+<div id="pal"></div><p><button id="reset">Trả màu mặc định</button></p><input id="q" type="search" name="cell-search" autocomplete="off" placeholder="Tìm tên site / cell…"><p style="margin:6px 0"><button id="call">Chọn tất cả</button> <button id="cnone">Bỏ tất cả</button> <span id="ccnt"></span></p><div id="tree"></div></div>
 <div id="td" class="tab" hidden>
 <div class="g"><b>Log TRƯỚC xử lý</b><input id="trp" type="file" accept=".trp" multiple><div id="logs"></div></div>
 <div class="g"><b>Log SAU xử lý</b><input id="trp2" type="file" accept=".trp" multiple><div id="logs2"></div></div>
@@ -51,9 +51,9 @@ Số điểm mẫu <input id="bsn" type="number" value="20" min="1" style="width
 Cách lấy mẫu <select id="bsk"><option value="near">Gần điểm đen nhất</option><option value="first">Đầu tiên theo log (giống VBA)</option></select>
 <p><button id="bsshow">Đưa điểm đen lên map</button> <button id="bsrun">Tính toán</button></p>
 <p><button id="bsxls">Xuất Excel kết quả</button> <button id="bsai">Tạo dữ liệu cho AI</button> <button id="bsclr">Xóa cờ</button></p><div id="bsinfo"></div>
-<div id="bslistbox" hidden><p><button id="bsall">Chọn tất cả</button> <button id="bsnone">Bỏ tất cả</button> <span id="bscnt"></span></p><input id="bsfind" placeholder="Tìm tên điểm đen…" style="width:100%;box-sizing:border-box"><div id="bslist" style="max-height:260px;overflow:auto;border:1px solid var(--bd);margin:4px 0 8px;padding:2px 4px"></div></div></div>
+<div id="bslistbox" hidden><p><button id="bsall">Chọn tất cả</button> <button id="bsnone">Bỏ tất cả</button> <span id="bscnt"></span></p><input id="bsfind" type="search" autocomplete="off" placeholder="Tìm tên điểm đen…" style="width:100%;box-sizing:border-box"><div id="bslist" style="max-height:260px;overflow:auto;border:1px solid var(--bd);margin:4px 0 8px;padding:2px 4px"></div></div></div>
 <div class="p" id="st"></div>
-<details class="p"><summary>Dùng bản đồ Google (cần API key)</summary><input id="gkey" type="password" placeholder="Google Maps API key"> <button id="gbtn">Bật</button></details>
+<details class="p"><summary>Dùng bản đồ Google (cần API key)</summary><input id="gkey" type="password" autocomplete="new-password" placeholder="Google Maps API key"> <button id="gbtn">Bật</button></details>
 </div><div id="right"><div id="maps"><div id="map"></div><div id="map2" hidden></div></div><div id="cmp" hidden></div><div id="bsres" hidden></div><div id="table" hidden></div></div>
 <script>
 // ===== PARSER =====
@@ -207,11 +207,18 @@ function labels(){lab.clearLayers();if(!$('names').checked||map.getZoom()<14)ret
 function send(list){shown=list;drawCells();if(list.length)map.fitBounds(list.map(c=>[c.lat,c.lon]));$('st').textContent='Đang hiện '+list.length+' cell trên map'}
 function tree(){const q=$('q').value.trim().toLowerCase(),sites=new Map();
  cells.forEach((c,i)=>{if(q&&!(c.name+' '+c.site).toLowerCase().includes(q))return;if(!sites.has(c.site))sites.set(c.site,[]);sites.get(c.site).push(i)});
- $('tree').innerHTML=cells.length?`<details open><summary><b>Sites (${sites.size}) – ${[...sites.values()].reduce((a,l)=>a+l.length,0)}/${cells.length} cell</b></summary>`+[...sites].map(([n,l])=>
-  `<details data-s="${l.join(',')}"><summary><input type="checkbox" data-cs="${l.join(',')}"> ${esc(n)} (${l.length})</summary></details>`).join('')+'</details>':'';ticks()}
-$('tree').addEventListener('toggle',e=>{const d=e.target;if(!d.dataset.s||d.children.length>1||!d.open)return;
+ $('tree').innerHTML=cells.length?(q?`<p style="color:#f26522;margin:4px 0">Đang lọc theo "${esc(q)}". <button data-clear="1">Hiện tất cả site</button></p>`:'')+`<details open><summary><b>Sites (${sites.size}) – ${[...sites.values()].reduce((a,l)=>a+l.length,0)}/${cells.length} cell</b></summary>`+[...groupSites(sites)].sort((a,b)=>a[0].localeCompare(b[0])).map(([g,m])=>{const all=[...m.values()].flat();
+  return`<details data-g="${esc(g)}" data-ids="${all.join(',')}"${q?' open':''}><summary><input type="checkbox" data-cs="${all.join(',')}"> <b>${esc(g)}</b> (${m.size} site, ${all.length} cell)</summary></details>`}).join('')+'</details>':'';ticks()}
+// nhóm = phần chữ sau tiền tố công nghệ, vd 4G-ALI001M11-HUE → ALI
+const groupOf=n=>(String(n).match(/^(?:[2-5]G-|NB-)?([A-Za-z]+)/i)?.[1]||'Khác').toUpperCase();
+function groupSites(sites){const G=new Map();for(const [n,l] of sites){const g=groupOf(n);if(!G.has(g))G.set(g,new Map());G.get(g).set(n,l)}return G}
+const siteHtml=(n,l)=>`<details data-s="${l.join(',')}"><summary><input type="checkbox" data-cs="${l.join(',')}"> ${esc(n)} (${l.length})</summary></details>`;
+$('tree').addEventListener('toggle',e=>{const d=e.target;
+ if(d.dataset.g){if(d.children.length>1||!d.open)return;const m=new Map();for(const i of d.dataset.ids.split(',')){const n=cells[i].site;if(!m.has(n))m.set(n,[]);m.get(n).push(i)}
+  d.insertAdjacentHTML('beforeend',[...m].map(([n,l])=>siteHtml(n,l)).join(''));ticks();return}if(!d.dataset.s||d.children.length>1||!d.open)return;
  const ids=d.dataset.s.split(',');d.insertAdjacentHTML('beforeend',`<div class="c" data-site="${ids}">➤ Send site to Map View</div>`+ids.map(i=>`<div class="c" data-i="${i}"><input type="checkbox" data-ck="${i}"> ${esc(cells[i].name)}</div>`).join(''));ticks()},true);
 $('tree').onclick=e=>{const t=e.target.dataset;
+ if(t.clear){$('q').value='';tree();return}
  if(t.site){send(t.site.split(',').map(i=>cells[i]))}
  else if(t.i!==undefined){const c=cells[t.i];if(!shown.includes(c)){shown.push(c)}map.setView([c.lat,c.lon],16);drawCells();if(mode==='intel')intel(c);else L.popup().setLatLng([c.lat,c.lon]).setContent(popCell(c)).openOn(map)}};
 // đồng bộ ô tích với các cell đang hiện trên map
@@ -231,7 +238,7 @@ $('cell').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('st').text
  try{let js;if(/\.xml$/i.test(f.name))js=parseXmlCells(await f.text());else{const wb=XLSX.read(await f.arrayBuffer());js=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]])}
   cells=parseCells(js)
   .sort((a,b)=>String(a.name).localeCompare(String(b.name)));
-  shown=[];own.clear();group.clear();focus=null;drawCells();tree();palette();$('st').textContent=cells.length?'Đã nhập '+cells.length+' cell. Bấm "Send to Map View".':'Không nhận được cột Lat/Long'}
+  shown=[];own.clear();group.clear();focus=null;$('q').value='';drawCells();tree();palette();$('st').textContent=cells.length?'Đã nhập '+cells.length+' cell. Bấm "Send to Map View".':'Không nhận được cột Lat/Long'}
  catch(x){$('st').textContent='Lỗi đọc cell file: '+x.message}};
 // ----- dataset -----
 let cur='rsrp',onMap=false;
