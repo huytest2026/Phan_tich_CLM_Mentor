@@ -46,7 +46,7 @@ body{display:flex}i{display:inline-block;width:11px;height:11px;margin-right:5px
 <label>2. Lọc</label>Quý theo <select id="bsby"><option value="n">Tên điểm đen (2602 = tháng 02/2026)</option><option value="w">Tuần chạy Mentor</option></select><br>
 Quý <select id="bsq"></select> Năm <select id="bsy"></select> Tỉnh <select id="bsp"></select><br>Tháng (theo tên) <select id="bsmo"></select><br>Tuần <select id="bsw"></select> Loại <select id="bst"></select><br>
 <label style="font-weight:400"><input type="checkbox" id="bsop" checked> Chỉ điểm còn tồn (chưa xóa / loại bỏ)</label>
-<label>3. Điều kiện</label>Ngưỡng RSRP ≥ <input id="bsr" type="number" value="-110" style="width:60px"> dBm<br>Ngưỡng SINR ≥ <input id="bss" type="number" value="3" style="width:60px"> dB<br>
+<label>3. Điều kiện điểm đen (chỉ cần 1 trong 2)</label>RSRP ≤ <input id="bsr" type="number" value="-110" style="width:60px"> dBm<br><b>hoặc</b> SINR ≤ <input id="bss" type="number" value="3" style="width:60px"> dB<br>
 Số điểm mẫu <input id="bsn" type="number" value="20" min="1" style="width:60px"><br>Khoảng cách (độ) <input id="bsd" type="number" value="0.001" step="0.0001" style="width:75px"> <span id="bsm"></span><br>
 Cách lấy mẫu <select id="bsk"><option value="near">Gần điểm đen nhất</option><option value="first">Đầu tiên theo log (giống VBA)</option></select>
 <p><button id="bsshow">Đưa điểm đen lên map</button> <button id="bsrun">Tính toán</button></p>
@@ -164,7 +164,7 @@ function parseBlackSpots(a){const n=v=>String(v??'').normalize('NFC').trim().toL
 function evalSpot(spot,rows,cfg){const near=[];rows.forEach((r,i)=>{const d=Math.hypot(r.lat-spot.lat,r.lon-spot.lon);if(d<cfg.dist)near.push({r,i,m:Math.hypot(r.lat-spot.lat,(r.lon-spot.lon)*Math.cos(spot.lat*Math.PI/180))*111195})});
  if(cfg.pick==='near')near.sort((a,b)=>a.m-b.m);const take=near.slice(0,cfg.n),v=k=>take.map(x=>x.r[k]).filter(x=>x!==null&&x!==undefined);
  const rsrp=median(v('rsrp')),sinr=median(v('sinr'));
- return{total:near.length,take,rsrp,sinr,status:rsrp===null||sinr===null?'Chưa đo':rsrp>=cfg.rsrp&&sinr>=cfg.sinr?'OK':'N-OK'}}
+ return{total:near.length,take,rsrp,sinr,status:rsrp===null||sinr===null?'Chưa đo':rsrp>cfg.rsrp&&sinr>cfg.sinr?'OK':'N-OK'}}
 // ===== END PARSER =====
 if(typeof document!=='undefined'){
 const map=L.map('map',{preferCanvas:true}).setView([16.46,107.6],11);
@@ -478,12 +478,12 @@ function analyse(sp,e){const S=new Map(),nb=new Map();let strongNb=0,mod3=0;
   neighbors:[...nb].map(([pci,v])=>({pci,rsrp:+median(v).toFixed(1),count:v.length})).sort((a,b)=>b.rsrp-a.rsrp).slice(0,5)}}
 function advise(e,i,c){const a=[];if(e.status==='Chưa đo')return['Chưa đủ mẫu: đo lại sát điểm đen hoặc tăng khoảng cách'];if(e.status==='OK')return['Đạt chỉ tiêu'];
  if(!cells.length)return['Nhập cell file để có gợi ý xử lý'];
- if(e.rsrp<c.rsrp){if(!i.nearestFacing||i.nearestFacing.dist>2)a.push('Không có sector hướng về trong 2 km: xem xét bổ sung trạm/repeater');
+ if(e.rsrp<=c.rsrp){if(!i.nearestFacing||i.nearestFacing.dist>2)a.push('Không có sector hướng về trong 2 km: xem xét bổ sung trạm/repeater');
   else if(i.off>60)a.push(`Điểm đen lệch azimuth ${i.off}° của cell phục vụ: xem xét chỉnh azimuth hoặc kiểm tra ${i.nearestFacing.name}`);
   else a.push('Sóng yếu dù đúng hướng: kiểm tra tilt, công suất, cảnh báo phần cứng và vật cản')}
- if(e.sinr<c.sinr){if(i.pctPilot>=30)a.push('Nhiều cell mạnh ngang nhau (pilot pollution): xác định cell chủ đạo, tăng downtilt/giảm công suất cell chồng lấn');
+ if(e.sinr<=c.sinr){if(i.pctPilot>=30)a.push('Nhiều cell mạnh ngang nhau (pilot pollution): xác định cell chủ đạo, tăng downtilt/giảm công suất cell chồng lấn');
   if(i.pctMod3>=30)a.push('Trùng PCI mod 3 với neighbor mạnh: xem xét đổi PCI');
-  if(i.pctPilot<30&&i.pctMod3<30)a.push(e.rsrp<c.rsrp?'SINR thấp chủ yếu theo sóng yếu: xử lý vùng phủ trước':'Kiểm tra nhiễu ngoài và tải cell')}
+  if(i.pctPilot<30&&i.pctMod3<30)a.push(e.rsrp<=c.rsrp?'SINR thấp chủ yếu theo sóng yếu: xử lý vùng phủ trước':'Kiểm tra nhiễu ngoài và tải cell')}
  return a}
 function compute(){if(ticked().length>300){results=[];$('bsinfo').textContent=ticked().length+' điểm đang chọn: hãy lọc thêm hoặc bỏ tích bớt (tối đa 300)';return false}const c=cfg(),all=active(),t=all.filter(r=>grp.get(r.file)==='t'),a=all.filter(r=>grp.get(r.file)==='s');
  results=ticked().sort(byName).map(s=>{const x={s,all:null,t:null,a:null,advice:[]};if(!all.length)return x;
@@ -513,7 +513,7 @@ $('bsai').onclick=()=>{if(!results.some(x=>x.all)){$('bsinfo').textContent='Bấ
  const one=e=>e&&{ketQua:e.status,rsrpMedian:e.rsrp,sinrMedian:e.sinr,soMau:e.take.length};
  const data=results.map(x=>({ten:x.s.name,tinh:x.s.prov,...(x.t&&x.a?{truoc:one(x.t),sau:one(x.a)}:{ketQua:one(x.all)}),cellPhucVu:x.info&&{ten:x.info.name,khoangCachKm:x.info.dist,lechAzimuthDo:x.info.off,azimuth:x.info.azimuth,totalTilt:x.info.tilt,doCaoM:x.info.height,bang:x.info.band},
   sectorHuongVeGanNhat:x.info?.nearestFacing,phanTramMauNhieuCellNgangNhau:x.info?.pctPilot,phanTramMauTrungPciMod3:x.info?.pctMod3,neighbor:x.info?.neighbors}));
- const text=`Bạn là kỹ sư tối ưu vô tuyến 4G LTE. Mục tiêu mỗi điểm đen: RSRP trung vị ≥ ${c.rsrp} dBm và SINR trung vị ≥ ${c.sinr} dB (log Idle đo drive test).
+ const text=`Bạn là kỹ sư tối ưu vô tuyến 4G LTE. Mục tiêu mỗi điểm đen: RSRP trung vị > ${c.rsrp} dBm và SINR trung vị > ${c.sinr} dB (log Idle đo drive test).
 Với từng điểm chưa đạt: nêu nguyên nhân có khả năng nhất kèm số liệu chứng minh, đề xuất hành động theo thứ tự ưu tiên (tilt, azimuth, công suất, PCI, neighbor, bổ sung trạm), mức thay đổi thử đầu tiên, rủi ro ảnh hưởng cell khác và cách đo kiểm lại.
 Chỉ dùng số liệu dưới đây; thiếu dữ liệu nào thì nói rõ, không suy đoán.
 DỮ LIỆU:
