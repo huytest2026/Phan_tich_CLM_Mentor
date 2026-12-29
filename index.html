@@ -171,6 +171,29 @@ const map=L.map('map',{preferCanvas:true}).setView([16.46,107.6],11);
 const osm=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{attribution:'© Esri',maxNativeZoom:19,maxZoom:21}).addTo(map);
 const layers=L.control.layers({'Đường phố':osm,'Vệ tinh':L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{attribution:'© Esri',maxNativeZoom:19,maxZoom:21})},null,{collapsed:false}).addTo(map);
 const sec=L.layerGroup().addTo(map),line=L.layerGroup().addTo(map),pts=L.layerGroup().addTo(map),lab=L.layerGroup().addTo(map);
+// ----- thước đo khoảng cách -----
+const fmtD=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(2)+' km';
+function ruler(m){const g=L.layerGroup().addTo(m),box=m.getContainer();let on=false,pts=[],total=0,down=null,btn;
+ const set=v=>{on=v;pts=[];total=0;g.clearLayers();m.closePopup();box.style.cursor=v?'crosshair':'';btn.style.background=v?'#f26522':'#fff';v?m.doubleClickZoom.disable():m.doubleClickZoom.enable()};
+ const c=L.control({position:'topleft'});
+ c.onAdd=()=>{const d=L.DomUtil.create('div','leaflet-bar');btn=L.DomUtil.create('a','',d);btn.href='#';btn.textContent='📏';btn.title='Đo khoảng cách';
+  L.DomEvent.disableClickPropagation(d);L.DomEvent.on(btn,'click',e=>{L.DomEvent.preventDefault(e);set(!on)});return d};
+ c.addTo(m);
+ const skip=e=>!on||e.target.closest('.leaflet-control,.leaflet-popup');
+ box.addEventListener('mousedown',e=>down=[e.clientX,e.clientY],true);
+ // bắt sự kiện trước cell / điểm đo để không bật popup khi đang đo
+ box.addEventListener('click',e=>{if(skip(e))return;e.stopPropagation();
+  if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return; // vừa kéo map
+  if(e.detail>1)return;
+  const q=m.mouseEventToLatLng(e),last=pts[pts.length-1];
+  L.circleMarker(q,{radius:4,color:'#d00000',fillColor:'#fff',fillOpacity:1,weight:2,interactive:false}).addTo(g);
+  if(last){const d=m.distance(last,q);total+=d;L.polyline([last,q],{color:'#d00000',weight:3,dashArray:'6 4',interactive:false}).addTo(g);
+   L.tooltip({permanent:true,direction:'top'}).setLatLng(q).setContent(fmtD(d)+(pts.length>1?' · tổng '+fmtD(total):'')).addTo(g)}
+  pts.push(q)},true);
+ // nháy đúp: kết thúc đường đang đo, giữ lại trên map
+ box.addEventListener('dblclick',e=>{if(skip(e))return;e.stopPropagation();pts=[];total=0},true);
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&on)set(false)})}
+ruler(map);
 let rows=[],cells=[],shown=[];const $=id=>document.getElementById(id);
 const M={rsrp:['Serving Cell RSRP (dBm)',[-120,-110,-100,-90,-70]],sinr:['RS SINR Carrier 1 (dB)',[-10,0,5,10,15,20,25,30]],
  rsrq:['Serving Cell RSRQ (dB)',[-17,-14,-11,-8]],rssi:['Serving RSSI (dBm)',[-100,-90,-80,-70,-60]],pathloss:['Serving Cell DL Pathloss (dB)',[90,100,110,120,130]],
@@ -251,7 +274,23 @@ $('metrics').onclick=e=>{const d=e.target.closest('.m');if(!d)return;const box=d
  if(box.checked){cur=k;onMap=true}else if(cur===k)cur=picked().pop()||'rsrp';
  mark();if(onMap)draw();else summary();table()};
 const utc=t=>{const d=new Date(t*1000);return{time:d.toISOString().slice(11,19)+'.000',date:(d.getUTCMonth()+1)+'/'+d.getUTCDate()+'/'+d.getUTCFullYear()}};
-function summary(){compare();if(cmpOn){$('leg').innerHTML='';$('sum').innerHTML='';return}let leg='';
+// ----- rê chuột xem thông tin, chú giải và lọc ngưỡng -----
+const hid={}; // ngưỡng đang ẩn theo từng thông số
+const vis=(k,r)=>r[k]===null||r[k]===undefined||!hid[k]?.has(bandOf(k,r[k]));
+function tipText(r){const c=serving(r);return utc(r.t).time+' UTC<br>'+Object.keys(M).filter(k=>r[k]!=null).map(k=>M[k][0]+': <b>'+r[k]+'</b>').join('<br>')+`<br>PCI ${r.pci} – eNodeB ${Math.floor(r.eci/256)} – Cell ${r.eci%256}`+(c?`<br>Serving: ${esc(c.c.name)} (${c.d.toFixed(2)} km)`:'')}
+const tip=(layer,r)=>layer.bindTooltip(()=>tipText(r),{direction:'top',opacity:.95});
+function legendOn(m,list){if(!m)return;
+ if(!m._lg){const c=L.control({position:'bottomright'});c.onAdd=()=>{const d=L.DomUtil.create('div','tag');d.style.cssText='max-height:240px;overflow:auto;font-weight:400';
+   L.DomEvent.disableClickPropagation(d);L.DomEvent.disableScrollPropagation(d);
+   d.onchange=e=>{const {k,i}=e.target.dataset,h=hid[k]||(hid[k]=new Set());e.target.checked?h.delete(+i):h.add(+i);draw()};
+   d.onclick=e=>{const {k,all}=e.target.dataset;if(all===undefined)return;hid[k]=new Set(+all?[]:Array.from({length:M[k][1].length+1},(_,i)=>i));draw()};return d};
+  c.addTo(m);m._lg=c}
+ const html=onMap&&list.length?picked().map(k=>{const v=list.map(r=>r[k]).filter(x=>x!==null&&x!==undefined);if(!v.length)return'';
+  const n=Array(M[k][1].length+1).fill(0);for(const x of v)n[bandOf(k,x)]++;
+  return`<b>${M[k][0]}</b><br>`+n.map((q,i)=>`<label style="margin:0;font-weight:400;white-space:nowrap"><input type="checkbox" data-k="${k}" data-i="${i}"${hid[k]?.has(i)?'':' checked'}> <i style="background:${color(k,i===0?-999:M[k][1][i-1])}"></i>${bandName(k,i)} (${q}) ${(q*100/v.length).toFixed(2)}%</label>`).join('')+`<button data-k="${k}" data-all="1">Tất cả</button> <button data-k="${k}" data-all="0">Bỏ hết</button>`}).join('<br>'):'';
+ const d=m._lg.getContainer(),top=d.scrollTop;d.innerHTML=html;d.hidden=!html;d.scrollTop=top}
+function legends(){const a=active();legendOn(map,cmpOn?a.filter(r=>grp.get(r.file)==='t'):a);legendOn(map2,cmpOn?a.filter(r=>grp.get(r.file)==='s'):[])}
+function summary(){legends();compare();if(cmpOn){$('leg').innerHTML='';$('sum').innerHTML='';return}let leg='';
  for(const k of picked()){const v=active().map(r=>r[k]).filter(x=>x!==null&&x!==undefined);
   if(!v.length){if(rows.length)leg+=`<label>${M[k][0]}</label><div>Log không có thông số này</div>`;continue}
   const n=Array(M[k][1].length+1).fill(0);for(const x of v)n[bandOf(k,x)]++;const t=stats(v);
@@ -263,7 +302,7 @@ function beside(rs,i){if(!i)return rs.map(r=>[r.lat,r.lon]);const z=map.getZoom(
  return p.map((q,j)=>{const a=p[Math.max(0,j-3)],b=p[Math.min(p.length-1,j+3)],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
   if(len>3){nx=-dy/len;ny=dx/len}return map.unproject([q.x+nx*9*i,q.y+ny*9*i],z)})}
 function plot(list,layer,m){picked().forEach((k,i)=>{const vals=list.filter(r=>r[k]!==null&&r[k]!==undefined),at=beside(vals,i);
- vals.forEach((r,j)=>L.circleMarker(at[j],{radius:4,stroke:false,fillOpacity:1,fillColor:color(k,r[k])}).on('click',()=>m===map?popup(r):popup2(r)).on('mouseover',()=>{if(mode==='spider')spider(r)}).addTo(layer))})}
+ vals.forEach((r,j)=>vis(k,r)&&tip(L.circleMarker(at[j],{radius:4,stroke:false,fillOpacity:1,fillColor:color(k,r[k])}).on('click',()=>m===map?popup(r):popup2(r)).on('mouseover',()=>{if(mode==='spider')spider(r)}),r).addTo(layer))})}
 function draw(fit){pts.clearLayers();line.clearLayers();const all=active();
  if(cmpOn){const t=all.filter(r=>grp.get(r.file)==='t'),a=all.filter(r=>grp.get(r.file)==='s');pts2.clearLayers();plot(t,pts,map);plot(a,pts2,map2)}
  else{plot(all,pts,map);if(mode==='cover')cover();if(mode==='intel'&&focus)intel(focus,false)}
@@ -355,13 +394,13 @@ const avg=(l,k)=>{const v=l.map(r=>r[k]).filter(x=>x!=null);return v.length?(v.r
 function need(){if(!cells.length||!active().length){$('ana').innerHTML='Cần nhập cả cell file và log';return true}
  if(!shown.length){shown=cells.slice();drawCells()}return false}
 function cover(){if(need())return;line.clearLayers();pts.clearLayers();const {g,miss}=groups();
- for(const [c,l] of g){const col=cellColor(c);for(const r of l){seg(r,c,col,1);L.circleMarker([r.lat,r.lon],{radius:4,stroke:false,fillOpacity:1,fillColor:col}).on('click',()=>popup(r)).addTo(pts)}}
+ for(const [c,l] of g){const col=cellColor(c);for(const r of l){if(!vis('rsrp',r))continue;seg(r,c,col,1);tip(L.circleMarker([r.lat,r.lon],{radius:4,stroke:false,fillOpacity:1,fillColor:col}).on('click',()=>popup(r)),r).addTo(pts)}}
  $('ana').innerHTML='<table><tr><th>Sector</th><th>Mẫu</th><th>RSRP</th></tr>'+[...g].sort((a,b)=>b[1].length-a[1].length).map(([c,l])=>`<tr><td><i style="background:${cellColor(c)}"></i>${esc(c.name)}</td><td>${l.length}</td><td>${avg(l,'rsrp')}</td></tr>`).join('')+'</table>'+(miss?`<p>${miss} mẫu không ghép được sector</p>`:'')}
 function intel(c,fit=true){if(need())return;focus=c;drawCells();line.clearLayers();pts.clearLayers();
  const {g}=groups(),l=g.get(c)||[],nb=active().filter(r=>(r.nbl||[]).some(([p])=>p===c.pci&&byPci(r,p)?.c===c));
- for(const r of active())L.circleMarker([r.lat,r.lon],{radius:3,stroke:false,fillOpacity:.5,fillColor:'#999'}).on('click',()=>popup(r)).addTo(pts);
- for(const r of nb)L.circleMarker([r.lat,r.lon],{radius:4,color:'#7000c0',weight:2,fill:false}).on('click',()=>popup(r)).addTo(pts);
- for(const r of l){seg(r,c,cellColor(c),1);L.circleMarker([r.lat,r.lon],{radius:5,stroke:false,fillOpacity:1,fillColor:color('rsrp',r.rsrp)}).on('click',()=>popup(r)).addTo(pts)}
+ for(const r of active())if(vis('rsrp',r))tip(L.circleMarker([r.lat,r.lon],{radius:3,stroke:false,fillOpacity:.5,fillColor:'#999'}).on('click',()=>popup(r)),r).addTo(pts);
+ for(const r of nb)if(vis('rsrp',r))tip(L.circleMarker([r.lat,r.lon],{radius:4,color:'#7000c0',weight:2,fill:false}).on('click',()=>popup(r)),r).addTo(pts);
+ for(const r of l){if(!vis('rsrp',r))continue;seg(r,c,cellColor(c),1);tip(L.circleMarker([r.lat,r.lon],{radius:5,stroke:false,fillOpacity:1,fillColor:color('rsrp',r.rsrp)}).on('click',()=>popup(r)),r).addTo(pts)}
  if(fit&&l.length)map.fitBounds([[c.lat,c.lon],...l.map(r=>[r.lat,r.lon])]);
  const d=l.map(r=>dist(r,c)),back=l.filter(r=>offAz(c,r)>90).length;
  $('ana').innerHTML=`<p><b>${esc(c.name)}</b><br>Mẫu phục vụ: ${l.length} (${(l.length*100/active().length).toFixed(1)}%)<br>Mẫu chỉ thấy là neighbor: ${nb.length} (vòng tím)`
@@ -373,7 +412,7 @@ $('mode').onchange=()=>{mode=$('mode').value;focus=null;line.clearLayers();$('an
  if(mode==='intel')$('ana').innerHTML=need()?$('ana').innerHTML:'Bấm vào một sector trên map'};
 map.on('contextmenu',e=>{const d=document.createElement('div');d.innerHTML='<button>Remove all cell sites</button><br><button>Hiện lại toàn bộ cell</button><br><button>Xóa đường spider / điểm đo</button>';
  const [a,b,c]=d.querySelectorAll('button');a.onclick=removeAll;b.onclick=()=>{map.closePopup();shown=cells.slice();refresh()};
- c.onclick=()=>{map.closePopup();line.clearLayers();pts.clearLayers();onMap=false;mode='';focus=null;$('mode').value='';$('ana').innerHTML='';drawCells()};
+ c.onclick=()=>{map.closePopup();line.clearLayers();pts.clearLayers();onMap=false;mode='';focus=null;$('mode').value='';$('ana').innerHTML='';drawCells();legends()};
  L.popup().setLatLng(e.latlng).setContent(d).openOn(map)});
 // ----- so sánh trước / sau -----
 let cmpOn=false,map2=null,pts2,sec2,syncing=false,tags=[];
@@ -383,7 +422,7 @@ const tag=(m,text)=>{const c=L.control({position:'bottomleft'});c.onAdd=()=>{con
 function baseUrl(){let u;map.eachLayer(l=>{if(l instanceof L.TileLayer)u=l._url});return u}
 let tile2;
 function makeMap2(){map2=L.map('map2',{preferCanvas:true}).setView(map.getCenter(),map.getZoom());tile2=L.tileLayer(baseUrl(),{maxNativeZoom:19,maxZoom:21,attribution:'© Esri'}).addTo(map2);
- sec2=L.layerGroup().addTo(map2);pts2=L.layerGroup().addTo(map2);sync(map,map2);sync(map2,map);map.on('baselayerchange',e=>tile2.setUrl(e.layer._url))}
+ sec2=L.layerGroup().addTo(map2);pts2=L.layerGroup().addTo(map2);sync(map,map2);sync(map2,map);ruler(map2);map.on('baselayerchange',e=>tile2.setUrl(e.layer._url))}
 function cells2(){if(!sec2)return;sec2.clearLayers();if(!cmpOn)return;for(const c of shown){const col=cellColor(c);
  L.polygon(shape(c),{color:col,weight:1.5,fillColor:col,fillOpacity:.15}).bindPopup(info(c)).addTo(sec2)}pts2.eachLayer(l=>l.bringToFront())}
 const GOOD={rsrp:1,sinr:1,rsrq:1,rssi:0,pathloss:-1,pdsch:1,txpwr:-1};
