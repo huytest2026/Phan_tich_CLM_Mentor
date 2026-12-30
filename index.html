@@ -25,6 +25,7 @@ body{display:flex}i{display:inline-block;width:11px;height:11px;margin-right:5px
 <p><button id="send">Send to Map View</button> <button id="clr">Remove all cell sites</button><br>
 <label><input type="checkbox" id="names" checked> Hiện tên cell, azimuth khi zoom gần</label></p>
 <label>Tô màu sector theo</label><select id="cby"><option value="band">Băng tần</option><option value="az">Azimuth</option><option value="cell">Mỗi sector một màu</option><option value="pci">PCI</option></select>
+<details id="vopt" style="margin:6px 0"><summary><b>Thiết lập hiển thị cell</b></summary><p style="margin:6px 0 2px"><b>Kích thước sector</b></p><label style="display:block;font-weight:400">Bán kính (%) <input type="number" data-v="rad" min="20" max="800" step="10" style="width:60px"></label><label style="display:block;font-weight:400">Góc mở (độ) <input type="number" data-v="wid" min="5" max="120" step="5" style="width:60px"></label><label style="display:block;font-weight:400">Độ đậm nền (%) <input type="number" data-v="fill" min="0" max="100" step="5" style="width:60px"></label><p style="margin:6px 0 2px"><b>Viền sector</b></p><label style="display:inline-block;margin:0 8px 2px 0;font-weight:400"><input type="checkbox" data-v="bon"> Dùng màu viền riêng</label><label style="display:block;font-weight:400">Màu viền <input type="color" data-v="bcol"></label><label style="display:block;font-weight:400">Độ dày viền <input type="number" data-v="bw" min="0" max="8" step="0.5" style="width:60px"></label><p style="margin:6px 0 2px"><b>Vòng tròn tâm trạm</b></p><label style="display:inline-block;margin:0 8px 2px 0;font-weight:400"><input type="checkbox" data-v="cc"> Hiện</label><label style="display:block;font-weight:400">Bán kính (px) <input type="number" data-v="ccr" min="1" max="15" step="1" style="width:60px"></label><label style="display:block;font-weight:400">Màu <input type="color" data-v="ccol"></label><p style="margin:6px 0 2px"><b>Nhãn trạm (Site)</b></p><label style="display:inline-block;margin:0 8px 2px 0;font-weight:400"><input type="checkbox" data-v="s_site"> Tên trạm</label><label style="display:inline-block;margin:0 8px 2px 0;font-weight:400"><input type="checkbox" data-v="s_lat"> Latitude</label><label style="display:inline-block;margin:0 8px 2px 0;font-weight:400"><input type="checkbox" data-v="s_lon"> Longitude</label><label style="display:block;font-weight:400">Màu chữ <input type="color" data-v="scol"></label><label style="display:block;font-weight:400">Vị trí <select data-v="spos"><option value="bottom">Dưới</option><option value="top">Trên</option></select></label><p style="margin:6px 0 2px"><b>Nhãn sector</b></p><label style="display:inline-block;margin:0 8px 2px 0;font-weight:400"><input type="checkbox" data-v="l_name"> Tên cell</label><label style="display:inline-block;margin:0 8px 2px 0;font-weight:400"><input type="checkbox" data-v="l_az"> Azimuth</label><label style="display:inline-block;margin:0 8px 2px 0;font-weight:400"><input type="checkbox" data-v="l_lat"> Latitude</label><label style="display:inline-block;margin:0 8px 2px 0;font-weight:400"><input type="checkbox" data-v="l_lon"> Longitude</label><label style="display:inline-block;margin:0 8px 2px 0;font-weight:400"><input type="checkbox" data-v="l_atype"> Loại anten</label><label style="display:inline-block;margin:0 8px 2px 0;font-weight:400"><input type="checkbox" data-v="l_beam"> Beam width</label><label style="display:inline-block;margin:0 8px 2px 0;font-weight:400"><input type="checkbox" data-v="l_h"> Độ cao</label><label style="display:inline-block;margin:0 8px 2px 0;font-weight:400"><input type="checkbox" data-v="l_mtilt"> Tilt cơ</label><label style="display:inline-block;margin:0 8px 2px 0;font-weight:400"><input type="checkbox" data-v="l_etilt"> Tilt điện</label><label style="display:inline-block;margin:0 8px 2px 0;font-weight:400"><input type="checkbox" data-v="l_gain"> Gain</label><p style="margin:6px 0 2px"><b>Nhãn carrier</b></p><label style="display:inline-block;margin:0 8px 2px 0;font-weight:400"><input type="checkbox" data-v="l_earfcn"> EARFCN DL</label><label style="display:inline-block;margin:0 8px 2px 0;font-weight:400"><input type="checkbox" data-v="l_pci"> PCI</label><label style="display:block;font-weight:400">Màu chữ sector / carrier <input type="color" data-v="lcol"></label><label style="display:block;font-weight:400">Số liệu theo serving sector <select data-v="stat"><option value="">Không</option><option value="n">Số mẫu</option><option value="rsrp">RSRP TB</option><option value="sinr">SINR TB</option></select></label><p><button id="vdef">Trả thiết lập mặc định</button></p></details>
 <div id="pal"></div><p><button id="reset">Trả màu mặc định</button></p><input id="q" type="search" name="cell-search" autocomplete="off" placeholder="Tìm tên site / cell…"><p style="margin:6px 0"><button id="call">Chọn tất cả</button> <button id="cnone">Bỏ tất cả</button> <span id="ccnt"></span></p><div id="tree"></div></div>
 <div id="td" class="tab" hidden>
 <div class="g"><b>Log TRƯỚC xử lý</b><input id="trp" type="file" accept=".trp" multiple><div id="logs"></div></div>
@@ -130,12 +131,13 @@ function parseCells(js){
  const pick=(o,list)=>{const ks=Object.keys(o);for(const re of list){const k=ks.find(k=>re.test(k.trim()));if(k!==undefined)return o[k]}};
  return js.map(o=>({name:pick(o,[/^cell ?name$/i,/^mã cell$/i,/cell|tên|site/i])??'',lat:num(pick(o,[/^lat/i])),lon:num(pick(o,[/^(lon|lng)/i])),
   az:num(pick(o,[/^azi/i,/^dir/i])),pci:num(pick(o,[/^pci$/i,/physical/i])),earfcn:num(pick(o,[/^earfcn/i]))||0,
-  enb:num(pick(o,[/^e?nodeb ?id$/i])),ci:num(pick(o,[/^ci$/i,/^cell ?id$/i])),site:pick(o,[/^site ?name$/i,/^mã trạm$/i,/^site/i])??'',h:num(pick(o,[/^antennahigh$/i,/^độ cao/i,/^height$/i])),tilt:num(pick(o,[/^total ?tilt$/i])),band:pick(o,[/^băng tần$/i,/^band$/i])??''})).filter(c=>isFinite(c.lat)&&isFinite(c.lon))}
+  enb:num(pick(o,[/^e?nodeb ?id$/i])),ci:num(pick(o,[/^ci$/i,/^cell ?id$/i])),site:pick(o,[/^site ?name$/i,/^mã trạm$/i,/^site/i])??'',h:num(pick(o,[/^antennahigh$/i,/^độ cao/i,/^height$/i])),tilt:num(pick(o,[/^total ?tilt$/i])),band:pick(o,[/^băng tần$/i,/^band$/i])??'',
+  beam:num(pick(o,[/^beam ?width$/i])),gain:num(pick(o,[/gain$/i])),etilt:num(pick(o,[/^electrical ?tilt$/i])),mtilt:num(pick(o,[/^mechanical ?tilt$/i])),atype:pick(o,[/^antenna ?type$/i])??''})).filter(c=>isFinite(c.lat)&&isFinite(c.lon))}
 function stats(v){const n=v.length,s=[...v].sort((a,b)=>a-b),mean=v.reduce((a,b)=>a+b,0)/n,va=v.reduce((a,b)=>a+(b-mean)**2,0)/n;
  return{count:n,lavg:10*Math.log10(v.reduce((a,b)=>a+10**(b/10),0)/n),mean,min:s[0],max:s[n-1],std:Math.sqrt(va),var:va,p5:s[Math.floor((n-1)*.05)],p90:s[Math.floor((n-1)*.9)]}}
 function parseXmlCells(xml){const get=(b,t)=>{const m=b.match(new RegExp('<'+t+'(?: [^>]*)?>([^<]*)</'+t+'>'));return m?m[1].trim():''};
  return xml.split('<LTE_CELL>').slice(1).map(b=>{const name=get(b,'CELLNAME');return{'Cell Name':name,'Site Name':name.replace(/\d{2}(?=-[A-Z]+$)/,''),Latitude:get(b,'LATITUDE'),Longitude:get(b,'LONGITUDE'),
-  Azimuth:get(b,'DIRECTION'),Pci:get(b,'PHYSICAL_LAYER_CELL_ID'),EARFCN:get(b,'EARFCN_DL'),AntennaHigh:get(b,'HEIGHT'),'ENODEB ID':get(b,'ENODEB_ID')||get(b,'ENODEBID'),Ci:get(b,'LOCALCELLID')}})}
+  Azimuth:get(b,'DIRECTION'),Pci:get(b,'PHYSICAL_LAYER_CELL_ID'),EARFCN:get(b,'EARFCN_DL'),AntennaHigh:get(b,'HEIGHT'),BeamWidth:get(b,'BEAM_WIDTH'),Gain:get(b,'GAIN'),'Electrical Tilt':get(b,'ELECTRICAL_TILT'),'Mechanical Tilt':get(b,'MECHANICAL_TILT'),'Antenna Type':get(b,'TYPE'),'ENODEB ID':get(b,'ENODEB_ID')||get(b,'ENODEBID'),Ci:get(b,'LOCALCELLID')}})}
 const FIELDS=[['name','Tên cell'],['lat','Latitude'],['lon','Longitude'],['pci','PCI'],['azi','Azimuth'],['height','Độ cao anten'],['earfcn','EARFCN (nếu có)'],['dl','Tần số DL MHz'],['enb','eNodeB ID'],['ci','Cell ID'],['site','Tên trạm'],['band','Băng tần']];
 const AUTO={name:['tên trên hệ thống','mã cell','cellname','cell name'],lat:['latitude','lat','vĩ độ'],lon:['longitude','longtitude','lon','kinh độ'],pci:['pci','phycellid'],
  azi:['total azimuth','azimuth','mechanical azimuth','azimuth_temp','góc','direction'],height:['độ cao antena','antennahigh','độ cao anten','height','độ cao'],
@@ -256,17 +258,36 @@ const TABS=[['bc','tc'],['bd','td'],['bt','tt'],['bs','ts']];for(const [b,t] of 
 // ----- cells -----
 const info=c=>`<b>${esc(c.name)}</b><br>Site: ${esc(c.site)}<br>eNodeB ${c.enb} – CI ${c.ci}<br>${esc(c.band)} – PCI ${c.pci}<br>Azimuth ${isFinite(c.az)?c.az:'—'}`;
 function radius(c){const mpp=156543*Math.cos(c.lat*Math.PI/180)/2**map.getZoom();
- return Math.max(120,14*mpp)*({L900:1.3,L2100:.7}[c.band]||1)}
+ return Math.max(120,14*mpp)*({L900:1.3,L2100:.7}[c.band]||1)*vc.rad/100}
 function shape(c){const R=radius(c)/111320,k=Math.cos(c.lat*Math.PI/180),has=isFinite(c.az),p=has?[[c.lat,c.lon]]:[];
- for(let a=has?c.az-25:0;a<=(has?c.az+25:360);a+=has?10:30){const q=a*Math.PI/180;p.push([c.lat+R*Math.cos(q),c.lon+R*Math.sin(q)/k])}return p}
+ const h=vc.wid/2,step=has?vc.wid/6:30;
+ for(let a=has?c.az-h:0;a<=(has?c.az+h:360)+.001;a+=step){const q=a*Math.PI/180;p.push([c.lat+R*Math.cos(q),c.lon+R*Math.sin(q)/k])}return p}
 function drawCells(){sec.clearLayers();for(const c of shown){const col=cellColor(c);
- c.layer=L.polygon(shape(c),{color:col,weight:c===focus?4:1.5,fillColor:col,fillOpacity:c===focus?.6:.15}).on('click',e=>{if(mode==='intel')intel(c);else L.popup().setLatLng(e.latlng).setContent(popCell(c)).openOn(map)}).addTo(sec)}cells2();top_();labels();ticks()}
+ c.layer=L.polygon(shape(c),sectorStyle(c,col)).on('click',e=>{if(mode==='intel')intel(c);else L.popup().setLatLng(e.latlng).setContent(popCell(c)).openOn(map)}).addTo(sec)}centers(sec);cells2();top_();labels();ticks()}
 function top_(){line.eachLayer(l=>l.bringToFront());pts.eachLayer(l=>l.bringToFront())}
-function labels(){lab.clearLayers();if(!$('names').checked||map.getZoom()<14)return;const v=map.getBounds();let n=0;
+// ----- thiết lập hiển thị cell (nhớ trong trình duyệt) -----
+const VDEF={rad:100,wid:50,fill:15,bon:false,bcol:'#0000ff',bw:1.5,cc:false,ccr:3,ccol:'#e01b1b',s_site:false,s_lat:false,s_lon:false,scol:'#0000ff',spos:'bottom',
+ l_name:true,l_az:true,l_lat:false,l_lon:false,l_atype:false,l_beam:false,l_h:false,l_mtilt:false,l_etilt:false,l_gain:false,l_earfcn:false,l_pci:false,lcol:'#0000cd',stat:''};
+let vc={...VDEF};try{Object.assign(vc,JSON.parse(localStorage.getItem('trp_view')||'{}'))}catch(x){}
+function vfill(){document.querySelectorAll('#vopt [data-v]').forEach(e=>{const v=vc[e.dataset.v];if(e.type==='checkbox')e.checked=v;else e.value=v})}
+function vsave(){try{localStorage.setItem('trp_view',JSON.stringify(vc))}catch(x){}refresh()}
+vfill();
+$('vopt').onchange=e=>{const t=e.target,k=t.dataset.v;if(!k)return;vc[k]=t.type==='checkbox'?t.checked:t.type==='number'?Math.min(+t.max,Math.max(+t.min,+t.value||0)):t.value;t.type==='number'&&(t.value=vc[k]);vsave()};
+$('vdef').onclick=()=>{vc={...VDEF};vfill();vsave()};
+const sectorStyle=(c,col)=>({color:vc.bon?vc.bcol:col,weight:c===focus?4:vc.bw,stroke:c===focus||vc.bw>0,fillColor:col,fillOpacity:c===focus?.6:vc.fill/100});
+function centers(layer){if(!vc.cc)return;const seen=new Set();for(const c of shown){const k=c.lat+','+c.lon;if(seen.has(k))continue;seen.add(k);
+ L.circleMarker([c.lat,c.lon],{radius:vc.ccr,color:vc.ccol,fillColor:vc.ccol,fillOpacity:1,weight:1,interactive:false}).addTo(layer)}}
+const VLAB=[['name',''],['az','Az'],['lat','Lat'],['lon','Lon'],['atype',''],['beam','BW'],['h','H'],['mtilt','M-tilt'],['etilt','E-tilt'],['gain','Gain'],['earfcn','EARFCN'],['pci','PCI']];
+function cellText(c,st){const out=[];for(const [k,t] of VLAB){if(!vc['l_'+k])continue;const v=c[k];if(v===undefined||v===''||Number.isNaN(v))continue;out.push(k==='az'&&vc.l_name?'('+v+')':(t?t+' ':'')+v)}
+ if(st){const l=st.get(c)||[];if(l.length)out.push(vc.stat==='n'?l.length+' mẫu':vc.stat.toUpperCase()+' '+avg(l,vc.stat))}return out.join(' ')}
+const colored=(c,t)=>`<span style="color:${c}">${esc(t)}</span>`;
+function labels(){lab.clearLayers();if(!$('names').checked||map.getZoom()<14)return;const v=map.getBounds(),st=vc.stat&&shown.length&&active().length?groups().g:null,sites=new Set();let n=0;
  for(const c of shown){if(!v.contains([c.lat,c.lon]))continue;if(++n>300)break;
-  const R=radius(c)/111320,q=(isFinite(c.az)?c.az:0)*Math.PI/180;
-  L.tooltip({permanent:true,direction:'center',className:'lb'}).setLatLng([c.lat+R*1.2*Math.cos(q),c.lon+R*1.2*Math.sin(q)/Math.cos(c.lat*Math.PI/180)])
-   .setContent(esc(c.name)+(isFinite(c.az)?' ('+c.az+')':'')).addTo(lab)}}
+  const R=radius(c)/111320,q=(isFinite(c.az)?c.az:0)*Math.PI/180,text=cellText(c,st);
+  if(text)L.tooltip({permanent:true,direction:'center',className:'lb'}).setLatLng([c.lat+R*1.2*Math.cos(q),c.lon+R*1.2*Math.sin(q)/Math.cos(c.lat*Math.PI/180)]).setContent(colored(vc.lcol,text)).addTo(lab);
+  const key=c.lat+','+c.lon;if(sites.has(key))continue;sites.add(key);
+  const s=[vc.s_site&&c.site,vc.s_lat&&c.lat,vc.s_lon&&c.lon].filter(Boolean).join(' ');
+  if(s)L.tooltip({permanent:true,direction:vc.spos,className:'lb'}).setLatLng([c.lat,c.lon]).setContent(colored(vc.scol,s)).addTo(lab)}}
 function send(list){shown=list;drawCells();if(list.length)map.fitBounds(list.map(c=>[c.lat,c.lon]));$('st').textContent='Đang hiện '+list.length+' cell trên map'}
 function tree(){const q=$('q').value.trim().toLowerCase(),sites=new Map();
  cells.forEach((c,i)=>{if(q&&!(c.name+' '+c.site).toLowerCase().includes(q))return;if(!sites.has(c.site))sites.set(c.site,[]);sites.get(c.site).push(i)});
@@ -489,7 +510,7 @@ let tile2;
 function makeMap2(){map2=L.map('map2',{preferCanvas:true}).setView(map.getCenter(),map.getZoom());tile2=L.tileLayer(baseUrl(),{referrerPolicy:'strict-origin-when-cross-origin',maxNativeZoom:19,maxZoom:21,attribution:baseUrl().includes('openstreetmap')?'© OpenStreetMap contributors':'© Esri'}).addTo(map2);
  sec2=L.layerGroup().addTo(map2);line2=L.layerGroup().addTo(map2);pts2=L.layerGroup().addTo(map2);sync(map,map2);sync(map2,map);ruler(map2);map.on('baselayerchange',e=>tile2.setUrl(e.layer._url))}
 function cells2(){if(!sec2)return;sec2.clearLayers();if(!cmpOn)return;for(const c of shown){const col=cellColor(c);
- L.polygon(shape(c),{color:col,weight:c===focus?4:1.5,fillColor:col,fillOpacity:c===focus?.6:.15}).on('click',e=>{if(mode==='intel')intel(c);else L.popup().setLatLng(e.latlng).setContent(info(c)).openOn(map2)}).addTo(sec2)}pts2.eachLayer(l=>l.bringToFront())}
+ L.polygon(shape(c),sectorStyle(c,col)).on('click',e=>{if(mode==='intel')intel(c);else L.popup().setLatLng(e.latlng).setContent(info(c)).openOn(map2)}).addTo(sec2)}centers(sec2);pts2.eachLayer(l=>l.bringToFront())}
 const GOOD={sinr2:1,pathloss2:-1,pdsch2:1,rssi2:0,rsrp:1,sinr:1,rsrq:1,rssi:0,pathloss:-1,pdsch:1,txpwr:-1};
 function cmpRows(){const all=active(),g=x=>all.filter(r=>grp.get(r.file)===x),T=g('t'),S=g('s'),out=[];
  for(const k of picked()){const va=T.map(r=>r[k]).filter(x=>x!=null),vb=S.map(r=>r[k]).filter(x=>x!=null),a=va.length?stats(va):null,b=vb.length?stats(vb):null;
