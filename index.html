@@ -16,6 +16,7 @@ body{display:flex}i{display:inline-block;width:11px;height:11px;margin-right:5px
 .tabs .on{border-color:#f26522}.tab{flex:1;overflow:auto;padding:0 10px}details{margin-left:4px}summary{cursor:pointer}
 .c{margin-left:20px;cursor:pointer}.c:hover{color:#f26522}.lb{background:none;border:0;box-shadow:none;color:#0000d0;font:11px system-ui;text-shadow:0 0 2px #fff}.lb:before{display:none}
 #q{width:100%;box-sizing:border-box}
+.notip .leaflet-tooltip.tipinfo{display:none}
 </style></head><body>
 <div id="side">
 <div class="tabs"><button id="bc" class="on">Cells</button><button id="bd">Dataset</button><button id="bt">Tạo cellfile</button><button id="bs">Điểm đen</button></div>
@@ -196,6 +197,7 @@ map.on('baselayerchange',e=>{if(e.layer===osmStd&&location.protocol==='file:')do
 if(location.protocol!=='file:'){map.removeLayer(osm);osmStd.addTo(map)}
 const layers=L.control.layers({'Đường phố':osm,'OpenStreetMap':osmStd,'Vệ tinh':L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{attribution:'© Esri',maxNativeZoom:19,maxZoom:21})},null,{collapsed:false}).addTo(map);
 const sec=L.layerGroup().addTo(map),line=L.layerGroup().addTo(map),pts=L.layerGroup().addTo(map),lab=L.layerGroup().addTo(map);
+function showTipState(b){const on=!document.body.classList.contains('notip');b.style.background=on?'#f26522':'#fff';b.style.color=on?'#fff':'#000';b.title=on?'Đang hiện thông tin khi rê chuột – bấm để tắt':'Đang tắt thông tin khi rê chuột – bấm để bật'}
 // ----- thước đo khoảng cách -----
 const fmtD=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(2)+' km';
 function ruler(m){const g=L.layerGroup().addTo(m),box=m.getContainer();let on=false,pts=[],total=0,down=null,btn;
@@ -204,6 +206,11 @@ function ruler(m){const g=L.layerGroup().addTo(m),box=m.getContainer();let on=fa
  c.onAdd=()=>{const d=L.DomUtil.create('div','leaflet-bar');btn=L.DomUtil.create('a','',d);btn.href='#';btn.textContent='📏';btn.title='Đo khoảng cách';
   L.DomEvent.disableClickPropagation(d);L.DomEvent.on(btn,'click',e=>{L.DomEvent.preventDefault(e);set(!on)});return d};
  c.addTo(m);
+ // nút ⓘ: bật / tắt khung thông tin khi rê chuột (áp dụng cho cả hai map)
+ const ti=L.control({position:'topleft'});
+ ti.onAdd=()=>{const d=L.DomUtil.create('div','leaflet-bar'),b=L.DomUtil.create('a','tipbtn',d);b.href='#';b.textContent='ⓘ';showTipState(b);
+  L.DomEvent.disableClickPropagation(d);L.DomEvent.on(b,'click',e=>{L.DomEvent.preventDefault(e);document.body.classList.toggle('notip');document.querySelectorAll('.tipbtn').forEach(showTipState)});return d};
+ ti.addTo(m);
  const skip=e=>!on||e.target.closest('.leaflet-control,.leaflet-popup');
  box.addEventListener('mousedown',e=>down=[e.clientX,e.clientY],true);
  // bắt sự kiện trước cell / điểm đo để không bật popup khi đang đo
@@ -319,7 +326,7 @@ const utc=t=>{const d=new Date(t*1000);return{time:d.toISOString().slice(11,19)+
 const hid={}; // ngưỡng đang ẩn theo từng thông số
 const vis=(k,r)=>r[k]===null||r[k]===undefined||!hid[k]?.has(bandOf(k,r[k]));
 function tipText(r){const c=serving(r);return utc(r.t).time+' UTC<br>'+Object.keys(M).filter(k=>r[k]!=null).map(k=>M[k][0]+': <b>'+r[k]+'</b>').join('<br>')+`<br>PCI ${r.pci} – eNodeB ${Math.floor(r.eci/256)} – Cell ${r.eci%256}`+(c?`<br>Serving: ${esc(c.c.name)} (${c.d.toFixed(2)} km)`:'')}
-const tip=(layer,r)=>layer.bindTooltip(()=>tipText(r),{direction:'top',opacity:.95});
+const tip=(layer,r)=>layer.bindTooltip(()=>tipText(r),{direction:'top',opacity:.95,className:'tipinfo'});
 function legendOn(m,list){if(!m)return;
  if(!m._lg){const c=L.control({position:'bottomright'});c.onAdd=()=>{const d=L.DomUtil.create('div','tag');d.style.cssText='max-height:240px;overflow:auto;font-weight:400';
    L.DomEvent.disableClickPropagation(d);L.DomEvent.disableScrollPropagation(d);
