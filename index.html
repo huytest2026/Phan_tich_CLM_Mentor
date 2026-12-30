@@ -54,6 +54,7 @@ Cách lấy mẫu <select id="bsk"><option value="near">Gần điểm đen nhấ
 <p><button id="bsxls">Xuất Excel kết quả</button> <button id="bsai">Tạo dữ liệu cho AI</button> <button id="bsclr">Xóa cờ</button></p><div id="bsinfo"></div>
 <div id="bslistbox" hidden><p><button id="bsall">Chọn tất cả</button> <button id="bsnone">Bỏ tất cả</button> <span id="bscnt"></span></p><input id="bsfind" type="search" autocomplete="off" placeholder="Tìm tên điểm đen…" style="width:100%;box-sizing:border-box"><div id="bslist" style="max-height:260px;overflow:auto;border:1px solid var(--bd);margin:4px 0 8px;padding:2px 4px"></div></div></div>
 <div class="p" id="st"></div>
+<div style="padding:0 10px 6px;font-size:12px"><button id="wipe">Xóa dữ liệu đã lưu</button> <span id="saved"></span></div>
 <details class="p"><summary>Dùng bản đồ Google (cần API key)</summary><input id="gkey" type="password" autocomplete="new-password" placeholder="Google Maps API key"> <button id="gbtn">Bật</button></details>
 </div><div id="right"><div id="maps"><div id="map"></div><div id="map2" hidden></div></div><div id="cmp" hidden></div><div id="bsres" hidden></div><div id="table" hidden></div></div>
 <script>
@@ -375,7 +376,7 @@ $('xls').onclick=()=>{const rs=active();if(!rs.length){$('st').textContent='Chư
 const sigs=new Map(),files=new Map(),grp=new Map(); // tên file -> đang tích?
 function listLogs(){for(const [g,id] of [['t','logs'],['s','logs2']]){const l=[...files].filter(([n])=>grp.get(n)===g);
  $(id).innerHTML=l.map(([n,on])=>`<div style="display:flex;gap:4px;align-items:center;margin:4px 0"><label style="flex:1;margin:0;word-break:break-all;font-weight:400"><input type="checkbox"${on?' checked':''} value="${esc(n)}"> ${esc(n)}</label><button data-sw="${esc(n)}" title="Chuyển sang nhóm kia">⇅</button><button data-rm="${esc(n)}" title="Gỡ log này">✕</button></div>`).join('')+(l.length>1?`<button data-rm="*">Gỡ tất cả log nhóm này</button>`:'')}}
-function redraw(){clearLines();if(onMap)draw();else{pts.clearLayers();summary()}table()}
+function redraw(){saveLogs();clearLines();if(onMap)draw();else{pts.clearLayers();summary()}table()}
 function dropLog(n){files.delete(n);grp.delete(n);for(const [k,v] of sigs)if(v===n)sigs.delete(k);rows=rows.filter(r=>r.file!==n)}
 for(const [g,id] of [['t','logs'],['s','logs2']]){
  $(id).onclick=e=>{const n=e.target.dataset.rm,w=e.target.dataset.sw;
@@ -622,5 +623,34 @@ Chỉ dùng số liệu dưới đây; thiếu dữ liệu nào thì nói rõ, k
 DỮ LIỆU:
 ${JSON.stringify(data,null,1)}`;
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));a.download='diem_den_cho_AI.txt';a.click()};
+// ----- ghi nhớ file đã nhập (IndexedDB của trình duyệt trên máy này) -----
+let restoring=true;const logFile=new Map(); // chữ ký file -> File
+function store(mode,fn){return new Promise((ok,no)=>{const o=indexedDB.open('trp_viewer',1);
+ o.onupgradeneeded=()=>o.result.createObjectStore('f');o.onerror=()=>no(o.error);
+ o.onsuccess=()=>{const db=o.result,tx=db.transaction('f',mode),rq=fn(tx.objectStore('f'));
+  tx.oncomplete=()=>{db.close();ok(rq&&rq.result)};tx.onabort=tx.onerror=()=>{db.close();no(tx.error)}}})}
+const put=(k,v)=>store('readwrite',s=>s.put(v,k)),take=k=>store('readonly',s=>s.get(k));
+const saveFail=x=>{$('saved').textContent='Không lưu được: '+(x?.message||'trình duyệt chặn hoặc hết dung lượng')};
+// lưu danh sách log đang mở: nhóm Trước/Sau và trạng thái tích
+async function saveLogs(){if(restoring)return;
+ const list=[...sigs].filter(([k,n])=>files.has(n)&&logFile.has(k)).map(([sig,n])=>({sig,g:grp.get(n),on:files.get(n)}));
+ try{const keys=await store('readonly',s=>s.getAllKeys());
+  for(const x of list)if(!keys.includes('log:'+x.sig))await put('log:'+x.sig,logFile.get(x.sig));
+  for(const k of keys)if(k.startsWith('log:')&&!list.some(x=>'log:'+x.sig===k))await store('readwrite',s=>s.delete(k));
+  await put('logs',{list,onMap})}catch(x){saveFail(x)}}
+for(const id of ['trp','trp2'])$(id).addEventListener('change',e=>{for(const f of e.target.files)logFile.set(f.name+'|'+f.size+'|'+f.lastModified,f)});
+for(const id of ['cell','bsf'])$(id).addEventListener('change',e=>{const f=e.target.files[0];if(f)put(id,f).catch(saveFail)});
+$('sendlog').addEventListener('click',()=>saveLogs());
+$('wipe').onclick=async()=>{try{await store('readwrite',s=>s.clear());logFile.clear();$('saved').textContent='Đã xóa. File đang mở vẫn còn đến khi tải lại trang.'}catch(x){saveFail(x)}};
+(async()=>{try{
+  const cell=await take('cell'),bsf=await take('bsf'),logs=await take('logs');
+  if(cell||bsf||logs?.list.length)$('saved').textContent='Đang mở lại file đã lưu…';
+  if(cell)await $('cell').onchange({target:{files:[cell]}});
+  for(const x of logs?.list||[]){const f=await take('log:'+x.sig);if(!f)continue;logFile.set(x.sig,f);
+   await addLogs(x.g)({target:{files:[f],value:''}});const n=sigs.get(x.sig);if(n){files.set(n,x.on);listLogs()}}
+  if(rows.length){if(logs.onMap){onMap=true;draw(true)}redraw()}
+  if(bsf)await $('bsf').onchange({target:{files:[bsf]}});
+  if($('saved').textContent)$('saved').textContent='Đã mở lại file đã lưu.';
+ }catch(x){saveFail(x)}finally{restoring=false}})();
 }
 </script></body></html>
