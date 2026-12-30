@@ -68,7 +68,12 @@ const WANT={'Location.Latitude':['lat'],'Location.Longitude':['lon'],
  [S+'Rssi']:['rssi'],[S+'Downlink.Pathloss']:['pathloss'],[S+'Pdsch.Sinr']:['pdsch'],[S+'Pusch.TxPower']:['txpwr'],
  [S+'Downlink.Earfcn']:['earfcn'],[S+'CellIdentity.Complete']:['eci'],
  [N+'Rsrp']:['nrsrp'],[N+'Pci']:['npci']};
-const KPIS=['rsrp','rsrq','sinr','rssi','pathloss','pdsch','txpwr'];
+const KPIS=['rsrp','rsrq','sinr','rssi','pathloss','pdsch','txpwr','sinr2','pathloss2','pdsch2','rssi2'];
+// Cell ID được ghi thưa hơn PCI: sau khi đổi cell có thể còn giữ Cell ID cũ. Gán lại theo cặp xuất hiện nhiều nhất.
+function fixEci(list){const n=new Map(),key=r=>r.earfcn+'|'+r.pci,top=m=>[...m].sort((a,b)=>b[1]-a[1])[0][0],byKey=new Map(),byEci=new Map();
+ for(const r of list){if(!r.eci)continue;for(const [G,a,b] of [[byKey,key(r),r.eci],[byEci,r.eci,key(r)]]){const m=G.get(a)||G.set(a,new Map()).get(a);m.set(b,(m.get(b)||0)+1)}}
+ const home=new Map([...byEci].map(([e,m])=>[e,top(m)]));
+ for(const r of list){if(!r.eci||home.get(r.eci)===key(r))continue;const e=top(byKey.get(key(r)));r.eci=home.get(e)===key(r)?e:undefined}}
 function parseCdf(decl,data,gps,diag,bin=2){
  const seen=new Set();gps=gps||[];let gi=0,nr=0;
  const ids=new Map(),td=new TextDecoder();
@@ -88,17 +93,16 @@ function parseCdf(decl,data,gps,diag,bin=2){
    if(f===1&&w===2)fields(data,a,z,(g,_,v)=>{if(g===1)t=v});
    if(f!==3||w!==2)return;let key,val;
    fields(data,a,z,(g,gw,v)=>{if(g===1)key=ids.get(v);else if((g===6||g===9)&&gw===0)val=v;else if(g===10&&gw===5)val=dv.getFloat32(v,true)});
-   if(!key||val===undefined)return;const[n,k]=key;
+   if(!key||val===undefined)return;let[n,k]=key;
    if((n==='rsrp'||n==='nrsrp')&&(val>=-20||val<-160))return;if(n==='rsrq'&&(val>=0||val<-40))return;
    if(n==='lat'||n==='lon'){last[n]=val;return}
    const extra=n[1]===':';
    if(extra&&!Number.isFinite(val))return;
-   if(k&&n[0]!=='n'&&!extra&&n!=='pathloss')return;
+   if(k&&n[0]!=='n'&&!extra){if(k===1&&['sinr','pathloss','pdsch','rssi'].includes(n))n+='2';else return}
    if(n==='pci'||n==='earfcn'||n==='eci')last[n]=val;
    const tb=Math.floor(t/bin)*bin;let r=secs.get(tb);if(!r)secs.set(tb,r={t:tb,a:{},nb:{}});
    if(n[0]==='x'&&extra){const m=r.x||(r.x={});(m[n]||(m[n]=[])).push(val)}
    else if(n[0]==='y'&&extra)(r.nb[k]||(r.nb[k]={}))[n]=val;
-   else if(n==='pathloss'&&k){if(k===1){const m=r.x||(r.x={});(m['x:Downlink.Pathloss [SCell 1]']||(m['x:Downlink.Pathloss [SCell 1]']=[])).push(val)}}
    else if(KPIS.includes(n)){(r.a[n]||(r.a[n]=[])).push(val);Object.assign(r,{lat:last.lat,lon:last.lon,pci:last.pci,earfcn:last.earfcn,eci:last.eci})}
    else if(n==='nrsrp'||n==='npci')(r.nb[k]||(r.nb[k]={}))[n]=val;
  })});
@@ -116,6 +120,7 @@ function parseCdf(decl,data,gps,diag,bin=2){
   for(const [q,v] of Object.entries(top||{}))if(q.startsWith('y:'))r[q]=+v.toFixed(2);
   delete r.x;r.nbl=Object.values(r.nb).filter(c=>c.nrsrp!==undefined&&c.npci!==undefined).sort((a,b)=>b.nrsrp-a.nrsrp).slice(0,8).map(c=>[c.npci,+c.nrsrp.toFixed(1)]);
   delete r.a;delete r.nb;out.push(r)}
+ fixEci(out);
  if(diag)Object.assign(diag,{rsrp:nr,gps:gps.length,names:[...seen].filter(n=>/rsrp/i.test(n)).slice(0,6)});
  return out}
 function parseCells(js){
@@ -215,13 +220,20 @@ function ruler(m){const g=L.layerGroup().addTo(m),box=m.getContainer();let on=fa
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&on)set(false)})}
 ruler(map);
 let rows=[],cells=[],shown=[];const $=id=>document.getElementById(id);
-const M={rsrp:['Serving Cell RSRP (dBm)',[-120,-110,-100,-90,-70]],sinr:['RS SINR Carrier 1 (dB)',[-10,0,5,10,15,20,25,30]],
- rsrq:['Serving Cell RSRQ (dB)',[-17,-14,-11,-8]],rssi:['Serving RSSI (dBm)',[-100,-90,-80,-70,-60]],pathloss:['Serving Cell DL Pathloss (dB)',[90,100,110,120,130]],
- pdsch:['Serving Cell SINR-PDSCH (dB)',[0,5,10,15,20,25]],txpwr:['PUSCH Tx Power (dBm)',[-10,0,10,15,20]]};
+// thứ tự và tên giống cây "LTE Serving Cell Signal Quality" của TEMS
+const SINR_T=[-10,0,5,10,15,20,25,30],PL_T=[90,100,110,120,130],PD_T=[0,5,10,15,20,25],RSSI_T=[-100,-90,-80,-70,-60];
+const M={sinr:['RS SINR Carrier 1 (dB)',SINR_T],sinr2:['RS SINR Carrier 2 (dB)',SINR_T],
+ pathloss:['Serving Cell DL Pathloss Carrier 1 (dB)',PL_T],pathloss2:['Serving Cell DL Pathloss Carrier 2 (dB)',PL_T],
+ rsrp:['Serving Cell RSRP (dBm)',[-120,-110,-100,-90,-70],['#ff0000','#ff8040','#ffff00','#80ff80','#00e000','#007000']],
+ rsrq:['Serving Cell RSRQ (dB)',[-17,-14,-11,-8]],
+ pdsch:['Serving Cell SINR-PDSCH Carrier 1 (dB)',PD_T],pdsch2:['Serving Cell SINR-PDSCH Carrier 2 (dB)',PD_T],
+ rssi:['Serving RSSI (dBm)',RSSI_T],rssi2:['Serving RSSI Carrier 2 (dBm)',RSSI_T],
+ 'x:Total.ReferenceSignalPower':['Total RS Power (dBm)',[-80,-70,-60,-50,-40]],
+ txpwr:['PUSCH Tx Power (dBm)',[-10,0,10,15,20]]};
 const PAL={5:['#111111','#e01b1b','#ff8c00','#f5e000','#00e000','#1a3cff'],4:['#e01b1b','#ff8c00','#f5e000','#00e000','#1a3cff'],6:['#111111','#e01b1b','#ff8c00','#f5e000','#00e000','#00d0e0','#1a3cff'],
  8:['#111111','#e01b1b','#ff8c00','#f5e000','#a0e000','#00e000','#00d0e0','#1a3cff','#0a1a80']};
 const bandOf=(k,v)=>{const i=M[k][1].findIndex(t=>v<t);return i<0?M[k][1].length:i};
-const color=(k,v)=>{const p=PAL[M[k][1].length];return k==='pathloss'?p[p.length-1-bandOf(k,v)]:p[bandOf(k,v)]};
+const color=(k,v)=>{const p=M[k][2]||PAL[M[k][1].length];return k.startsWith('pathloss')?p[p.length-1-bandOf(k,v)]:p[bandOf(k,v)]};
 const bandName=(k,i)=>{const t=M[k][1];return i===0?'[Min, '+t[0]+')':i===t.length?'['+t[i-1]+', Max]':'['+t[i-1]+', '+t[i]+')'};
 const BAND={L900:'#d00000',L1800:'#f26522',L2100:'#0060e0'};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -470,7 +482,7 @@ function makeMap2(){map2=L.map('map2',{preferCanvas:true}).setView(map.getCenter
  sec2=L.layerGroup().addTo(map2);line2=L.layerGroup().addTo(map2);pts2=L.layerGroup().addTo(map2);sync(map,map2);sync(map2,map);ruler(map2);map.on('baselayerchange',e=>tile2.setUrl(e.layer._url))}
 function cells2(){if(!sec2)return;sec2.clearLayers();if(!cmpOn)return;for(const c of shown){const col=cellColor(c);
  L.polygon(shape(c),{color:col,weight:c===focus?4:1.5,fillColor:col,fillOpacity:c===focus?.6:.15}).on('click',e=>{if(mode==='intel')intel(c);else L.popup().setLatLng(e.latlng).setContent(info(c)).openOn(map2)}).addTo(sec2)}pts2.eachLayer(l=>l.bringToFront())}
-const GOOD={rsrp:1,sinr:1,rsrq:1,rssi:0,pathloss:-1,pdsch:1,txpwr:-1};
+const GOOD={sinr2:1,pathloss2:-1,pdsch2:1,rssi2:0,rsrp:1,sinr:1,rsrq:1,rssi:0,pathloss:-1,pdsch:1,txpwr:-1};
 function cmpRows(){const all=active(),g=x=>all.filter(r=>grp.get(r.file)===x),T=g('t'),S=g('s'),out=[];
  for(const k of picked()){const va=T.map(r=>r[k]).filter(x=>x!=null),vb=S.map(r=>r[k]).filter(x=>x!=null),a=va.length?stats(va):null,b=vb.length?stats(vb):null;
   const add=(name,x,y,dir,unit='')=>out.push([M[k][0],name,x,y,x!=null&&y!=null?y-x:null,dir,unit]);
